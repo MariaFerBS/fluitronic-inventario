@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<!-- ==================== FRAGMENTO SIDEBAR + BACKDROP ==================== -->
+<th:block th:fragment="sidebar(paginaActiva)">
+  <div id="fl-sidebar-backdrop" class="sidebar-backdrop" onclick="flCerrarSidebar()"></div>
+
+  <aside id="fl-sidebar"
+         class="sidebar"
+         th:classappend="${#authorization.expression('hasRole(''ADMINISTRADOR'')')} ? ' sidebar-admin' : ''"
+         aria-label="Navegación principal Fluitronic">
+    <div class="sidebar-brand">
+      <div>
+        <a th:href="@{/}" class="sidebar-brand-title">FLUITRONIC S.A.C.</a>
+        <span sec:authorize="hasRole('ADMINISTRADOR')" class="sidebar-workspace-label">Panel Gerencial</span>
+        <span sec:authorize="hasRole('JEFE_ALMACEN')" class="sidebar-workspace-label">Operación de Almacén</span>
+        <span sec:authorize="hasRole('TECNICO_MANTENIMIENTO')" class="sidebar-workspace-label">Operaciones de Taller</span>
+      </div>
+      <button type="button"
+              class="sidebar-close-btn"
+              onclick="flCerrarSidebar()"
+              aria-label="Cerrar menú lateral">
+        &times;
+      </button>
+    </div>
+
+    <nav class="sidebar-nav">
+      <!-- ====== PERFIL 1: TECNICO_MANTENIMIENTO (Operaciones de Taller) ====== -->
+      <th:block sec:authorize="hasRole('TECNICO_MANTENIMIENTO')">
+        <span class="sidebar-section-label">Operaciones de Taller</span>
+
+        <a th:href="@{/catalogo}"
+           th:classappend="${paginaActiva == 'catalogo'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/>
+            <path d="M12 22V12"/>
+          </svg>
+          <span>Catálogo de Existencias</span>
+        </a>
+
+        <a th:href="@{/taller/pedidos}"
+           th:classappend="${paginaActiva == 'pedidos-taller'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="8" height="4" x="8" y="2" rx="1"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+            <path d="m9 14 2 2 4-4"/>
+          </svg>
+          <span>Mis Pedidos (OT)</span>
+        </a>
+      </th:block>
+
+      <!-- ====== PERFIL 2: JEFE_ALMACEN (Operación Diaria de Almacén) ====== -->
+      <th:block sec:authorize="hasRole('JEFE_ALMACEN')">
+        <span class="sidebar-section-label">Resumen Operativo</span>
+
+        <a th:href="@{/dashboard}"
+           th:classappend="${paginaActiva == 'dashboard'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="7" height="9" x="3" y="3" rx="1"/>
+            <rect width="7" height="5" x="14" y="3" rx="1"/>
+            <rect width="7" height="9" x="14" y="12" rx="1"/>
+            <rect width="7" height="5" x="3" y="16" rx="1"/>
+          </svg>
+          <span>Dashboard KPI</span>
+        </a>
+
+        <span class="sidebar-section-label">Operación de Almacén</span>
+
+        <a th:href="@{/almacen/bandeja}"
+           th:classappend="${paginaActiva == 'bandeja-pedidos'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>
+            <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+          </svg>
+          <span>Bandeja de Despacho</span>
+        </a>
+
+        <a th:href="@{/almacen/recepcion}"
+           th:classappend="${paginaActiva == 'recepcion'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12"/>
+            <path d="m8 11 4 4 4-4"/>
+            <path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/>
+          </svg>
+          <span>Recepción</span>
+        </a>
+
+        <a th:href="@{/compras/requerimientos}"
+           th:classappend="${paginaActiva == 'requerimientos'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="8" cy="21" r="1"/>
+            <circle cx="19" cy="21" r="1"/>
+            <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>
+          </svg>
+          <span>Requerimientos de Compra</span>
+        </a>
+
+        <span class="sidebar-section-label">Catálogo y Control</span>
+
+        <a th:href="@{/catalogo}"
+           th:classappend="${paginaActiva == 'catalogo'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/>
+            <path d="M12 22V12"/>
+          </svg>
+          <span>Catálogo</span>
+        </a>
+
+        <a th:href="@{/almacen/proveedores}"
+           th:classappend="${paginaActiva == 'proveedores'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>
+            <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>
+            <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>
+          </svg>
+          <span>Proveedores</span>
+        </a>
+
+        <a th:href="@{/almacen/kardex}"
+           th:classappend="${paginaActiva == 'kardex'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="8" y1="13" x2="16" y2="13"/>
+            <line x1="8" y1="17" x2="16" y2="17"/>
+          </svg>
+          <span>Kardex</span>
+        </a>
+      </th:block>
+
+      <!-- ====== PERFIL 3: ADMINISTRADOR (Panel Gerencial, Auditoría y Compras) ====== -->
+      <th:block sec:authorize="hasRole('ADMINISTRADOR')">
+        <span class="sidebar-section-label">Dirección y Compras</span>
+
+        <a th:href="@{/dashboard}"
+           th:classappend="${paginaActiva == 'dashboard'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="7" height="9" x="3" y="3" rx="1"/>
+            <rect width="7" height="5" x="14" y="3" rx="1"/>
+            <rect width="7" height="9" x="14" y="12" rx="1"/>
+            <rect width="7" height="5" x="3" y="16" rx="1"/>
+          </svg>
+          <span>Dashboard KPI</span>
+        </a>
+
+        <a th:href="@{/compras/requerimientos}"
+           th:classappend="${paginaActiva == 'requerimientos'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="8" cy="21" r="1"/>
+            <circle cx="19" cy="21" r="1"/>
+            <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>
+          </svg>
+          <span>Requerimientos de Compra</span>
+        </a>
+
+        <span class="sidebar-section-label">Catálogo y Auditoría</span>
+
+        <a th:href="@{/catalogo}"
+           th:classappend="${paginaActiva == 'catalogo'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <path d="m3.3 7 8.7 5 8.7-5"/>
+            <path d="M12 22V12"/>
+          </svg>
+          <span>Catálogo</span>
+        </a>
+
+        <a th:href="@{/almacen/proveedores}"
+           th:classappend="${paginaActiva == 'proveedores'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>
+            <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>
+            <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>
+          </svg>
+          <span>Proveedores</span>
+        </a>
+
+        <a th:href="@{/almacen/kardex}"
+           th:classappend="${paginaActiva == 'kardex'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="8" y1="13" x2="16" y2="13"/>
+            <line x1="8" y1="17" x2="16" y2="17"/>
+          </svg>
+          <span>Kardex</span>
+        </a>
+
+        <span class="sidebar-section-label">Administración</span>
+
+        <a th:href="@{/admin/usuarios}"
+           th:classappend="${paginaActiva == 'usuarios'} ? ' active' : ''"
+           class="nav-link">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          <span>Gestión de Usuarios</span>
+        </a>
+      </th:block>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="user-profile-box">
+        <div class="user-profile-name"
+             th:text="${usuarioActual != null ? usuarioActual.nombreCompleto : #authentication.name}">
+          Usuario Autenticado
+        </div>
+        <div class="user-profile-role">
+          <span sec:authorize="hasRole('ADMINISTRADOR')">Administrador</span>
+          <span sec:authorize="hasRole('JEFE_ALMACEN')">Jefe de Almacén</span>
+          <span sec:authorize="hasRole('TECNICO_MANTENIMIENTO')">Técnico de Mantenimiento</span>
+        </div>
+      </div>
+
+      <form th:action="@{/logout}" method="post">
+        <button type="submit" class="btn-logout">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          <span>Cerrar sesión</span>
+        </button>
+      </form>
+    </div>
+  </aside>
+</th:block>
+
+<!-- ==================== FRAGMENTO TOPBAR SUPERIOR ==================== -->
+<header th:fragment="topbar(seccion, titulo)" class="topbar">
+  <div class="topbar-left">
+    <button type="button"
+            class="menu-toggle-btn"
+            onclick="flAbrirSidebar()"
+            aria-label="Abrir menú de navegación">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="3" y1="6" x2="21" y2="6"/>
+        <line x1="3" y1="12" x2="21" y2="12"/>
+        <line x1="3" y1="18" x2="21" y2="18"/>
+      </svg>
+    </button>
+
+    <div class="topbar-breadcrumb">
+      <span class="topbar-section" th:text="${seccion}">Módulo</span>
+      <span class="topbar-sep" aria-hidden="true">/</span>
+      <span class="topbar-title" th:text="${titulo}">Vista</span>
+    </div>
+  </div>
+
+  <div class="topbar-right">
+    <!-- Centro de Notificaciones en Tiempo Real (CUS-07) -->
+    <div th:replace="~{fragments/fragment-notificaciones :: notificaciones}"></div>
+
+    <!-- Usuario autenticado y rol -->
+    <div class="topbar-user-meta">
+      <strong th:text="${usuarioActual != null ? usuarioActual.nombreCompleto : #authentication.name}">Usuario</strong>
+      <span aria-hidden="true">&middot;</span>
+      <span sec:authorize="hasRole('ADMINISTRADOR')" class="badge badge-info">Administrador</span>
+      <span sec:authorize="hasRole('JEFE_ALMACEN')" class="badge badge-warning">Jefe de Almacén</span>
+      <span sec:authorize="hasRole('TECNICO_MANTENIMIENTO')" class="badge badge-success">Técnico Taller</span>
+    </div>
+  </div>
+
+  <script>
+    function flAbrirSidebar() {
+      var sidebar = document.getElementById('fl-sidebar');
+      var backdrop = document.getElementById('fl-sidebar-backdrop');
+      if (sidebar) sidebar.classList.add('open');
+      if (backdrop) backdrop.classList.add('open');
+    }
+    function flCerrarSidebar() {
+      var sidebar = document.getElementById('fl-sidebar');
+      var backdrop = document.getElementById('fl-sidebar-backdrop');
+      if (sidebar) sidebar.classList.remove('open');
+      if (backdrop) backdrop.classList.remove('open');
+    }
+  </script>
+  <script th:src="@{/js/searchable-select.js}" defer></script>
+</header>
+
+</body>
+</html>

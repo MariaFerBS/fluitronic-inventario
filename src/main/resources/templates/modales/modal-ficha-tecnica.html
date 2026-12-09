@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<th:block th:fragment="modalFichaTecnica">
+  <div id="modal-ficha-tecnica"
+       class="modal-overlay"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="ficha-modal-title"
+       th:data-endpoint-base="@{/api/inventario/ficha/}">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="ficha-modal-title" class="modal-title">Ficha Técnica de Existencia</h3>
+          <p id="ficha-modal-subtitle" class="modal-subtitle">Cargando especificaciones...</p>
+        </div>
+        <button type="button" class="modal-close" onclick="cerrarModalFichaTecnica()" aria-label="Cerrar ficha técnica">
+          &times;
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div id="ficha-loading" class="empty-state">
+          Consultando ficha técnica y proveedores asociados...
+        </div>
+
+        <div id="ficha-error" class="alert alert-danger" style="display: none;"></div>
+
+        <div id="ficha-contenido" style="display: none; flex-direction: column; gap: 16px;">
+          <!-- Datos técnicos del repuesto o herramienta -->
+          <div class="spec-grid">
+            <div>
+              <div class="spec-item-label">Código OEM</div>
+              <div id="ficha-oem" class="spec-item-value mono">—</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Tipo de ítem</div>
+              <div id="ficha-tipo" class="spec-item-value">—</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Marca</div>
+              <div id="ficha-marca" class="spec-item-value">—</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Ubicación en anaquel</div>
+              <div id="ficha-anaquel" class="spec-item-value mono">—</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Stock actual / mínimo</div>
+              <div id="ficha-stock" class="spec-item-value mono">—</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Unidad de medida</div>
+              <div id="ficha-unidad" class="spec-item-value">—</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="spec-item-label" style="margin-bottom: 4px;">Descripción técnica completa</div>
+            <p id="ficha-descripcion" style="font-size: 0.9rem; color: var(--fl-text); font-weight: 500;">—</p>
+          </div>
+
+          <!-- Proveedores asociados (Relación N:M InsumoProveedor) -->
+          <div>
+            <h4 style="font-size: 0.92rem; margin-bottom: 10px;">Proveedores Asociados</h4>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Razón Social / RUC</th>
+                    <th>Cód. Parte Proveedor</th>
+                    <th>Contacto</th>
+                    <th class="text-right">Entrega (días)</th>
+                    <!-- Ocultamiento garantizado en servidor + cliente para TECNICO_MANTENIMIENTO -->
+                    <th class="text-right" th:if="${!esTecnico}" id="th-precio-ref">Precio Ref. (S/)</th>
+                    <th class="text-center">Preferencia</th>
+                  </tr>
+                </thead>
+                <tbody id="ficha-tbody-proveedores"></tbody>
+              </table>
+            </div>
+            <p th:if="${esTecnico}" class="form-hint" style="margin-top: 8px;">
+              Los costos referenciales de compra son visibles únicamente para Jefatura de Almacén y Administración.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="cerrarModalFichaTecnica()">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var overlay = document.getElementById('modal-ficha-tecnica');
+      if (!overlay) return;
+
+      var endpointBase = overlay.getAttribute('data-endpoint-base') || '/api/inventario/ficha/';
+      var loadingEl = document.getElementById('ficha-loading');
+      var errorEl = document.getElementById('ficha-error');
+      var contenidoEl = document.getElementById('ficha-contenido');
+      var tbodyProv = document.getElementById('ficha-tbody-proveedores');
+
+      function esc(text) {
+        if (text === null || text === undefined) return '—';
+        return String(text)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      window.abrirModalFichaTecnica = function (idInsumo) {
+        overlay.classList.add('open');
+        loadingEl.style.display = 'block';
+        errorEl.style.display = 'none';
+        contenidoEl.style.display = 'none';
+        document.getElementById('ficha-modal-subtitle').textContent = 'Consultando registro #' + idInsumo + '...';
+
+        fetch(endpointBase + idInsumo, {
+          headers: { 'Accept': 'application/json' }
+        })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error('No se pudo cargar la ficha técnica (HTTP ' + resp.status + ').');
+            return resp.json();
+          })
+          .then(function (data) {
+            document.getElementById('ficha-modal-subtitle').textContent =
+              data.codigoOem + ' · ' + data.marca;
+            document.getElementById('ficha-oem').textContent = data.codigoOem || '—';
+            document.getElementById('ficha-tipo').innerHTML =
+              '<span class="badge ' + (data.tipoItem === 'HERRAMIENTA' ? 'badge-warning' : 'badge-info') + '">' +
+              esc(data.tipoItem) + '</span>';
+            document.getElementById('ficha-marca').textContent = data.marca || '—';
+            document.getElementById('ficha-anaquel').textContent = data.ubicacionAnaquel || '—';
+            document.getElementById('ficha-unidad').textContent = data.unidadMedida || 'UND';
+            document.getElementById('ficha-descripcion').textContent = data.descripcionTecnica || '—';
+
+            var critico = Number(data.stockActual) <= Number(data.stockMinimo);
+            document.getElementById('ficha-stock').innerHTML =
+              '<span style="color:' + (critico ? 'var(--fl-danger)' : 'var(--fl-success)') + '">' +
+              esc(data.stockActual) + '</span> / mín. ' + esc(data.stockMinimo);
+
+            var ocultarCostos = Boolean(data.ocultarCostos);
+            var thPrecio = document.getElementById('th-precio-ref');
+            if (thPrecio) {
+              thPrecio.style.display = ocultarCostos ? 'none' : '';
+            }
+
+            var proveedores = Array.isArray(data.proveedores) ? data.proveedores : [];
+            var colSpan = ocultarCostos ? 5 : 6;
+            if (proveedores.length === 0) {
+              tbodyProv.innerHTML =
+                '<tr><td colspan="' + colSpan + '" class="empty-state">No hay proveedores vinculados a este ítem.</td></tr>';
+            } else {
+              tbodyProv.innerHTML = proveedores.map(function (p) {
+                var precioCelda = '';
+                if (!ocultarCostos && thPrecio) {
+                  var precioTxt = p.precioReferencial !== null && p.precioReferencial !== undefined
+                    ? 'S/ ' + Number(p.precioReferencial).toFixed(2)
+                    : 'Por cotizar';
+                  precioCelda = '<td class="text-right mono" style="font-weight:600;">' + esc(precioTxt) + '</td>';
+                }
+                return (
+                  '<tr>' +
+                    '<td>' +
+                      '<div style="font-weight:600; color:var(--fl-navy);">' + esc(p.razonSocial) + '</div>' +
+                      '<div class="mono" style="font-size:0.74rem; color:var(--fl-text-muted);">RUC ' + esc(p.ruc) + '</div>' +
+                    '</td>' +
+                    '<td class="mono">' + esc(p.codigoParteProveedor) + '</td>' +
+                    '<td>' +
+                      '<div>' + esc(p.nombreContacto) + '</div>' +
+                      '<div class="mono" style="font-size:0.74rem; color:var(--fl-text-muted);">' + esc(p.telefonoContacto) + '</div>' +
+                    '</td>' +
+                    '<td class="text-right mono">' + esc(p.tiempoEntregaDias) + ' d</td>' +
+                    precioCelda +
+                    '<td class="text-center">' +
+                      (p.esProveedorPreferente
+                        ? '<span class="badge badge-success">Preferente</span>'
+                        : '<span class="badge badge-neutral">Alterno</span>') +
+                    '</td>' +
+                  '</tr>'
+                );
+              }).join('');
+            }
+
+            loadingEl.style.display = 'none';
+            contenidoEl.style.display = 'flex';
+          })
+          .catch(function (err) {
+            loadingEl.style.display = 'none';
+            errorEl.textContent = err.message || 'Error al obtener la ficha técnica.';
+            errorEl.style.display = 'flex';
+          });
+      };
+
+      window.cerrarModalFichaTecnica = function () {
+        overlay.classList.remove('open');
+      };
+
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay) window.cerrarModalFichaTecnica();
+      });
+
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && overlay.classList.contains('open')) {
+          window.cerrarModalFichaTecnica();
+        }
+      });
+    })();
+  </script>
+</th:block>
+
+</body>
+</html>

@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<th:block th:fragment="notificaciones">
+  <div id="fl-notif-root"
+       class="notif-wrapper"
+       th:data-user-id="${usuarioActual != null ? usuarioActual.idUsuario : ''}"
+       th:data-ws-endpoint="@{/ws-fluitronic}">
+
+    <button type="button"
+            id="fl-notif-btn"
+            class="notif-trigger"
+            aria-expanded="false"
+            aria-controls="fl-notif-panel"
+            onclick="window.FluitronicWS && window.FluitronicWS.togglePanel()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+      </svg>
+      <span>Alertas OT</span>
+      <span id="fl-notif-count" class="notif-count hidden">0</span>
+    </button>
+
+    <div id="fl-notif-panel" class="notif-panel" role="region" aria-label="Notificaciones de Órdenes de Trabajo">
+      <div class="notif-panel-header">
+        <div>
+          <div class="notif-panel-title">Notificaciones en tiempo real</div>
+          <div id="fl-ws-status" class="notif-ws-status">Conectando al canal WebSocket...</div>
+        </div>
+        <button type="button"
+                class="btn btn-secondary btn-sm"
+                onclick="window.FluitronicWS && window.FluitronicWS.marcarLeidas()">
+          Marcar leídas
+        </button>
+      </div>
+      <div id="fl-notif-list" class="notif-list">
+        <div class="empty-state" id="fl-notif-empty">
+          Sin notificaciones nuevas en esta sesión.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contenedor global de toasts flotantes -->
+  <div id="fl-toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Librerías SockJS + STOMP v7 UMD -->
+  <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
+
+  <script>
+    (function () {
+      if (window.FluitronicWS) return;
+
+      var root = document.getElementById('fl-notif-root');
+      if (!root) return;
+
+      var userId = root.getAttribute('data-user-id');
+      var wsEndpoint = root.getAttribute('data-ws-endpoint') || '/ws-fluitronic';
+      var panel = document.getElementById('fl-notif-panel');
+      var btn = document.getElementById('fl-notif-btn');
+      var countEl = document.getElementById('fl-notif-count');
+      var listEl = document.getElementById('fl-notif-list');
+      var statusEl = document.getElementById('fl-ws-status');
+      var toastContainer = document.getElementById('fl-toast-container');
+
+      var unreadCount = 0;
+      var stompClient = null;
+      var wsConnected = false;
+      var seenIds = {};
+      var pollTimer = null;
+
+      function getCsrfHeaders() {
+        var headers = { 'Accept': 'application/json' };
+        var tokenMeta = document.querySelector('meta[name="_csrf"]');
+        var headerMeta = document.querySelector('meta[name="_csrf_header"]');
+        if (tokenMeta && headerMeta) {
+          headers[headerMeta.getAttribute('content')] = tokenMeta.getAttribute('content');
+        }
+        return headers;
+      }
+
+      function getToastedSet() {
+        try {
+          var raw = sessionStorage.getItem('fl_toasted_notifs_' + (userId || '0'));
+          return raw ? JSON.parse(raw) : {};
+        } catch (e) {
+          return {};
+        }
+      }
+
+      function markToasted(idNotif) {
+        if (!idNotif) return;
+        try {
+          var map = getToastedSet();
+          map[String(idNotif)] = true;
+          sessionStorage.setItem('fl_toasted_notifs_' + (userId || '0'), JSON.stringify(map));
+        } catch (e) {}
+      }
+
+      function wasToasted(idNotif) {
+        if (!idNotif) return false;
+        return Boolean(getToastedSet()[String(idNotif)]);
+      }
+
+      function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function actualizarContador() {
+        if (!countEl) return;
+        countEl.textContent = String(unreadCount);
+        if (unreadCount > 0) {
+          countEl.classList.remove('hidden');
+        } else {
+          countEl.classList.add('hidden');
+        }
+      }
+
+      function determinarEstilo(estado) {
+        var norm = (estado || '').toUpperCase();
+        if (norm.indexOf('LISTO') !== -1 || norm.indexOf('DESPACHADO') !== -1) {
+          return { toastClass: 'toast-success', badgeClass: 'badge-success' };
+        }
+        if (norm.indexOf('INCOMPLETO') !== -1 || norm.indexOf('COMPRA') !== -1 || norm.indexOf('DEVOLUCION') !== -1) {
+          return { toastClass: 'toast-warning', badgeClass: 'badge-danger' };
+        }
+        return { toastClass: '', badgeClass: 'badge-info' };
+      }
+
+      function mostrarToast(payload) {
+        if (!toastContainer) return;
+        var estilo = determinarEstilo(payload.estado);
+        var toast = document.createElement('div');
+        toast.className = 'toast-item ' + estilo.toastClass;
+        toast.innerHTML =
+          '<div class="toast-head">' +
+            '<span class="toast-title">' + escapeHtml(payload.titulo || 'Actualización de OT') + '</span>' +
+            '<button type="button" class="toast-close" aria-label="Cerrar alerta">&times;</button>' +
+          '</div>' +
+          '<div class="toast-body">' + escapeHtml(payload.mensaje || '') + '</div>' +
+          '<div class="notif-item-head">' +
+            '<span class="badge ' + estilo.badgeClass + '">' + escapeHtml(payload.estado || 'ACTUALIZADO') + '</span>' +
+            '<span class="notif-item-time">' + escapeHtml(payload.fechaHora || '') + '</span>' +
+          '</div>';
+
+        var closeBtn = toast.querySelector('.toast-close');
+        if (closeBtn) {
+          closeBtn.addEventListener('click', function () {
+            toast.remove();
+          });
+        }
+
+        toastContainer.prepend(toast);
+        setTimeout(function () {
+          if (toast.parentNode) toast.remove();
+        }, 10000);
+      }
+
+      function crearElementoNotif(payload) {
+        var estilo = determinarEstilo(payload.estado);
+        var item = document.createElement('div');
+        item.className = 'notif-item' + (payload.leida ? '' : ' unread');
+        if (payload.idNotificacion) {
+          item.setAttribute('data-notif-id', String(payload.idNotificacion));
+        }
+        item.innerHTML =
+          '<div class="notif-item-head">' +
+            '<span class="notif-item-title">' + escapeHtml(payload.titulo || 'Alerta de Almacén') + '</span>' +
+            '<span class="badge ' + estilo.badgeClass + '">' + escapeHtml(payload.codigoOt || '') + '</span>' +
+          '</div>' +
+          '<div class="notif-item-msg">' + escapeHtml(payload.mensaje || '') + '</div>' +
+          '<div class="notif-item-time">' + escapeHtml(payload.fechaHora || '') + '</div>';
+        return item;
+      }
+
+      function renderListaCompleta(notifs) {
+        if (!listEl) return;
+        listEl.innerHTML = '';
+        unreadCount = 0;
+        seenIds = {};
+
+        if (!notifs || notifs.length === 0) {
+          listEl.innerHTML = '<div class="empty-state" id="fl-notif-empty">Sin notificaciones registradas.</div>';
+          actualizarContador();
+          return;
+        }
+
+        notifs.forEach(function (n) {
+          if (n.idNotificacion) seenIds[String(n.idNotificacion)] = true;
+          if (!n.leida) unreadCount += 1;
+          listEl.appendChild(crearElementoNotif(n));
+        });
+        actualizarContador();
+      }
+
+      function agregarAlHistorial(payload) {
+        if (!listEl) return;
+        var idKey = payload.idNotificacion ? String(payload.idNotificacion) : null;
+        if (idKey && seenIds[idKey]) return false;
+        if (idKey) seenIds[idKey] = true;
+
+        var emptyEl = document.getElementById('fl-notif-empty');
+        if (emptyEl) emptyEl.remove();
+
+        listEl.prepend(crearElementoNotif(payload));
+        if (!payload.leida) {
+          unreadCount += 1;
+          actualizarContador();
+        }
+        return true;
+      }
+
+      function manejarNotificacionEnVivo(payload) {
+        var agregada = agregarAlHistorial(payload);
+        if (!agregada) return;
+        if (payload.idNotificacion) markToasted(payload.idNotificacion);
+        mostrarToast(payload);
+        window.dispatchEvent(new CustomEvent('fluitronic:ot-actualizada', { detail: payload }));
+      }
+
+      function cargarHistorialPersistente(esCargaInicial) {
+        if (!userId) return;
+        fetch('/api/notificaciones', { headers: { 'Accept': 'application/json' } })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+          })
+          .then(function (data) {
+            var lista = Array.isArray(data.notificaciones) ? data.notificaciones : [];
+            if (esCargaInicial) {
+              renderListaCompleta(lista);
+              // Mostrar alerta inmediata al iniciar sesión si hay notificaciones sin leer (especialmente OT LISTO)
+              var noLeidas = lista.filter(function (n) { return !n.leida && !wasToasted(n.idNotificacion); });
+              if (noLeidas.length > 0) {
+                var prioritaria = noLeidas.find(function (n) {
+                  var est = (n.estado || '').toUpperCase();
+                  return est.indexOf('LISTO') !== -1 || est.indexOf('DEVOLUCION') !== -1;
+                }) || noLeidas[0];
+                mostrarToast(prioritaria);
+                noLeidas.forEach(function (n) { markToasted(n.idNotificacion); });
+              }
+            } else {
+              // Sondeo de respaldo: detectar alertas nuevas guardadas en BD mientras WS estaba caído
+              for (var i = lista.length - 1; i >= 0; i--) {
+                var n = lista[i];
+                var idKey = n.idNotificacion ? String(n.idNotificacion) : null;
+                if (idKey && !seenIds[idKey]) {
+                  manejarNotificacionEnVivo(n);
+                }
+              }
+            }
+          })
+          .catch(function () {
+            // Silencioso si sesión expiró
+          });
+      }
+
+      function iniciarSondeoRespaldo() {
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(function () {
+          if (!wsConnected) {
+            cargarHistorialPersistente(false);
+          }
+        }, 10000);
+      }
+
+      function conectarWebSocket() {
+        if (!userId) {
+          if (statusEl) statusEl.textContent = 'Sin usuario activo para suscripción.';
+          return;
+        }
+
+        cargarHistorialPersistente(true);
+        iniciarSondeoRespaldo();
+
+        if (typeof SockJS === 'undefined' || typeof StompJs === 'undefined') {
+          if (statusEl) statusEl.textContent = 'Historial persistente activo (actualización automática c/10s)';
+          return;
+        }
+
+        stompClient = new StompJs.Client({
+          webSocketFactory: function () {
+            return new SockJS(wsEndpoint);
+          },
+          reconnectDelay: 5000,
+          debug: function () {},
+          onConnect: function () {
+            wsConnected = true;
+            if (statusEl) statusEl.textContent = 'En vivo + historial BD · /topic/notificaciones/' + userId;
+            stompClient.subscribe('/topic/notificaciones/' + userId, function (message) {
+              try {
+                var payload = JSON.parse(message.body);
+                manejarNotificacionEnVivo(payload);
+              } catch (err) {
+                console.error('[Fluitronic WS] Error procesando notificación:', err);
+              }
+            });
+          },
+          onWebSocketClose: function () {
+            wsConnected = false;
+            if (statusEl) statusEl.textContent = 'Modo respaldo activo (reintentando canal en vivo...)';
+          },
+          onStompError: function () {
+            wsConnected = false;
+            if (statusEl) statusEl.textContent = 'Modo respaldo activo (historial en base de datos)';
+          }
+        });
+
+        stompClient.activate();
+      }
+
+      document.addEventListener('click', function (ev) {
+        if (!panel || !panel.classList.contains('open')) return;
+        if (!root.contains(ev.target)) {
+          panel.classList.remove('open');
+          if (btn) btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+
+      window.FluitronicWS = {
+        togglePanel: function () {
+          if (!panel) return;
+          var isOpen = panel.classList.toggle('open');
+          if (btn) btn.setAttribute('aria-expanded', String(isOpen));
+        },
+        marcarLeidas: function () {
+          unreadCount = 0;
+          actualizarContador();
+          if (listEl) {
+            var items = listEl.querySelectorAll('.notif-item.unread');
+            items.forEach(function (el) { el.classList.remove('unread'); });
+          }
+          fetch('/api/notificaciones/leer-todas', {
+            method: 'PATCH',
+            headers: getCsrfHeaders()
+          }).catch(function () {});
+        },
+        mostrarToastManual: function (titulo, mensaje, estado) {
+          mostrarToast({
+            titulo: titulo,
+            mensaje: mensaje,
+            estado: estado || 'INFO',
+            fechaHora: new Date().toLocaleTimeString('es-PE')
+          });
+        }
+      };
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', conectarWebSocket);
+      } else {
+        conectarWebSocket();
+      }
+    })();
+  </script>
+</th:block>
+
+</body>
+</html>

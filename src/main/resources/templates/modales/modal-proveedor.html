@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="modalProveedor">
+  <div id="modal-proveedor"
+       class="modal-overlay"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="modal-prov-title"
+       th:data-endpoint="@{/api/almacen/proveedor/alta-rapida}">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-prov-title" class="modal-title">Registrar Proveedor</h3>
+          <p class="modal-subtitle">Validación estricta de RUC peruano de 11 dígitos numéricos.</p>
+        </div>
+        <button type="button" class="modal-close" onclick="cerrarModalProveedor()" aria-label="Cerrar modal">
+          &times;
+        </button>
+      </div>
+
+      <form id="form-modal-proveedor" onsubmit="guardarProveedorModal(event)">
+        <input type="hidden" id="mp-id" />
+
+        <div class="modal-body">
+          <div id="mp-error" class="alert alert-danger" style="display: none;"></div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="mp-ruc" class="form-label">RUC (11 dígitos) <span class="required">*</span></label>
+              <input id="mp-ruc"
+                     type="text"
+                     inputmode="numeric"
+                     maxlength="11"
+                     pattern="[0-9]{11}"
+                     class="form-control mono"
+                     placeholder="20512345678"
+                     oninput="validarContadorRuc(this)"
+                     required />
+              <span id="mp-ruc-hint" class="form-hint">0/11 dígitos numéricos</span>
+            </div>
+
+            <div class="form-group">
+              <label for="mp-razon" class="form-label">Razón Social <span class="required">*</span></label>
+              <input id="mp-razon" type="text" class="form-control" maxlength="180" required />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="mp-contacto" class="form-label">Nombre de Contacto <span class="required">*</span></label>
+              <input id="mp-contacto" type="text" class="form-control" maxlength="120" required />
+            </div>
+
+            <div class="form-group">
+              <label for="mp-telefono" class="form-label">Teléfono <span class="required">*</span></label>
+              <input id="mp-telefono" type="text" class="form-control mono" maxlength="30" required />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="mp-correo" class="form-label">Correo Comercial <span class="required">*</span></label>
+              <input id="mp-correo" type="email" class="form-control" maxlength="120" required />
+            </div>
+
+            <div class="form-group">
+              <label for="mp-estado" class="form-label">Estado</label>
+              <select id="mp-estado" class="form-select">
+                <option value="true">Activo</option>
+                <option value="false">Inactivo</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="mp-direccion" class="form-label">Dirección Fiscal <span class="required">*</span></label>
+            <input id="mp-direccion" type="text" class="form-control" maxlength="255" required />
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="cerrarModalProveedor()">Cancelar</button>
+          <button type="submit" id="btn-guardar-prov" class="btn btn-primary">Guardar Proveedor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var overlay = document.getElementById('modal-proveedor');
+      var form = document.getElementById('form-modal-proveedor');
+      var errEl = document.getElementById('mp-error');
+      var btnSave = document.getElementById('btn-guardar-prov');
+      if (!overlay || !form) return;
+
+      var selectDestinoRapido = null;
+
+      window.validarContadorRuc = function (input) {
+        input.value = input.value.replace(/[^0-9]/g, '').slice(0, 11);
+        var hint = document.getElementById('mp-ruc-hint');
+        if (hint) {
+          hint.textContent = input.value.length + '/11 dígitos numéricos';
+          hint.style.color = input.value.length === 11 ? 'var(--fl-success)' : 'var(--fl-text-muted)';
+        }
+      };
+
+      window.abrirModalProveedor = function (prov) {
+        selectDestinoRapido = null;
+        form.reset();
+        if (errEl) errEl.style.display = 'none';
+        var title = document.getElementById('modal-prov-title');
+
+        if (prov && prov.idProveedor) {
+          title.textContent = 'Editar Proveedor';
+          document.getElementById('mp-id').value = prov.idProveedor;
+          document.getElementById('mp-ruc').value = prov.ruc || '';
+          document.getElementById('mp-razon').value = prov.razonSocial || '';
+          document.getElementById('mp-contacto').value = prov.nombreContacto || '';
+          document.getElementById('mp-telefono').value = prov.telefonoContacto || '';
+          document.getElementById('mp-correo').value = prov.correoContacto || '';
+          document.getElementById('mp-direccion').value = prov.direccion || '';
+          document.getElementById('mp-estado').value = String(Boolean(prov.estadoActivo));
+        } else {
+          title.textContent = 'Registrar Nuevo Proveedor';
+          document.getElementById('mp-id').value = '';
+          document.getElementById('mp-estado').value = 'true';
+        }
+        window.validarContadorRuc(document.getElementById('mp-ruc'));
+        overlay.classList.add('open');
+      };
+
+      window.abrirModalProveedorRapido = function (selectEl, textoInicial) {
+        window.abrirModalProveedor(null);
+        selectDestinoRapido = selectEl || null;
+        var limpio = String(textoInicial || '').trim();
+        if (limpio) {
+          if (/^[0-9]+$/.test(limpio)) {
+            var rucInput = document.getElementById('mp-ruc');
+            if (rucInput) {
+              rucInput.value = limpio.slice(0, 11);
+              window.validarContadorRuc(rucInput);
+            }
+          } else {
+            var razonInput = document.getElementById('mp-razon');
+            if (razonInput) razonInput.value = limpio;
+          }
+        }
+      };
+
+      window.cerrarModalProveedor = function () {
+        selectDestinoRapido = null;
+        overlay.classList.remove('open');
+      };
+
+      function agregarOpcionSiNoExiste(selectEl, idVal, label, ruc, razon) {
+        if (!selectEl) return;
+        var existe = Array.prototype.some.call(selectEl.options, function (o) {
+          return String(o.value) === String(idVal);
+        });
+        if (!existe) {
+          var opt = document.createElement('option');
+          opt.value = String(idVal);
+          opt.textContent = label;
+          if (ruc) opt.setAttribute('data-ruc', ruc);
+          if (razon) opt.setAttribute('data-razon', razon);
+          selectEl.appendChild(opt);
+        }
+      }
+
+      window.guardarProveedorModal = function (ev) {
+        ev.preventDefault();
+        var ruc = document.getElementById('mp-ruc').value.trim();
+        if (!/^[0-9]{11}$/.test(ruc)) {
+          errEl.textContent = 'El RUC debe contener exactamente 11 dígitos numéricos.';
+          errEl.style.display = 'flex';
+          return;
+        }
+
+        if (errEl) errEl.style.display = 'none';
+        if (btnSave) btnSave.disabled = true;
+
+        var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        var token = document.querySelector('meta[name="_csrf"]');
+        var headerName = document.querySelector('meta[name="_csrf_header"]');
+        if (token && headerName) {
+          headers[headerName.getAttribute('content')] = token.getAttribute('content');
+        }
+
+        var idVal = document.getElementById('mp-id').value;
+        var payload = {
+          idProveedor: idVal ? Number(idVal) : null,
+          ruc: ruc,
+          razonSocial: document.getElementById('mp-razon').value.trim(),
+          nombreContacto: document.getElementById('mp-contacto').value.trim(),
+          telefonoContacto: document.getElementById('mp-telefono').value.trim(),
+          correoContacto: document.getElementById('mp-correo').value.trim(),
+          direccion: document.getElementById('mp-direccion').value.trim(),
+          estadoActivo: document.getElementById('mp-estado').value === 'true'
+        };
+
+        var endpoint = overlay.getAttribute('data-endpoint') || '/api/almacen/proveedor/alta-rapida';
+
+        fetch(endpoint, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify(payload)
+        })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+          .then(function (res) {
+            if (!res.ok || !res.data.ok) {
+              throw new Error(res.data.error || 'No se pudo guardar el proveedor.');
+            }
+            var destino = selectDestinoRapido;
+            var nuevo = res.data;
+            window.cerrarModalProveedor();
+
+            if (destino) {
+              var etiqueta = nuevo.razonSocial + ' (RUC ' + nuevo.ruc + ')';
+              agregarOpcionSiNoExiste(document.getElementById('rec-directorio-proveedores'), nuevo.idProveedor, etiqueta, nuevo.ruc, nuevo.razonSocial);
+              var otrosSelects = document.querySelectorAll('select[data-create-provider="true"]');
+              Array.prototype.forEach.call(otrosSelects, function (sel) {
+                agregarOpcionSiNoExiste(sel, nuevo.idProveedor, etiqueta, nuevo.ruc, nuevo.razonSocial);
+                sel.dispatchEvent(new CustomEvent('fl:refresh-select'));
+              });
+              destino.value = String(nuevo.idProveedor);
+              destino.dispatchEvent(new CustomEvent('fl:refresh-select'));
+              destino.dispatchEvent(new Event('change', { bubbles: true }));
+              if (window.FluitronicWS && typeof window.FluitronicWS.mostrarToastManual === 'function') {
+                window.FluitronicWS.mostrarToastManual('Proveedor creado', etiqueta + ' seleccionado automáticamente.', 'LISTO');
+              }
+            } else {
+              window.location.reload();
+            }
+          })
+          .catch(function (err) {
+            errEl.textContent = err.message;
+            errEl.style.display = 'flex';
+          })
+          .finally(function () {
+            if (btnSave) btnSave.disabled = false;
+          });
+      };
+
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay) window.cerrarModalProveedor();
+      });
+    })();
+  </script>
+</th:block>
+
+</body>
+</html>

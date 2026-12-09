@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="modalProductoNuevo">
+  <div id="modal-producto-nuevo"
+       class="modal-overlay"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="modal-nuevo-title">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-nuevo-title" class="modal-title">Solicitar Pieza Nueva / No Catalogada</h3>
+          <p class="modal-subtitle">Se derivará automáticamente a Requerimiento de Compra (CUS-08).</p>
+        </div>
+        <button type="button" class="modal-close" onclick="cerrarModalProductoNuevo()" aria-label="Cerrar modal">
+          &times;
+        </button>
+      </div>
+
+      <form id="form-producto-nuevo" onsubmit="confirmarProductoNuevo(event)">
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="pn-descripcion" class="form-label">
+              Descripción técnica de la pieza <span class="required">*</span>
+            </label>
+            <input id="pn-descripcion"
+                   type="text"
+                   class="form-control"
+                   placeholder="Ej. Sello mecánico Viton alta temperatura"
+                   required />
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="pn-marca" class="form-label">Marca / Equipo</label>
+              <input id="pn-marca"
+                     type="text"
+                     class="form-control"
+                     placeholder="Ej. Parker / Prensa 350 bar" />
+            </div>
+
+            <div class="form-group">
+              <label for="pn-cantidad" class="form-label">
+                Cantidad solicitada <span class="required">*</span>
+              </label>
+              <input id="pn-cantidad"
+                     type="number"
+                     min="1"
+                     value="1"
+                     class="form-control mono"
+                     required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="pn-medidas" class="form-label">
+              Medidas, rosca, presión o código de referencia <span class="required">*</span>
+            </label>
+            <textarea id="pn-medidas"
+                      class="form-textarea"
+                      placeholder="Indique dimensiones (mm/pulg), norma BSP/JIC, presión nominal en bar o número de parte observado en taller."
+                      required></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="cerrarModalProductoNuevo()">
+            Cancelar
+          </button>
+          <button type="submit" class="btn btn-warning">
+            Agregar pieza nueva al pedido
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var overlay = document.getElementById('modal-producto-nuevo');
+      var form = document.getElementById('form-producto-nuevo');
+      if (!overlay || !form) return;
+
+      window.abrirModalProductoNuevo = function () {
+        form.reset();
+        var cant = document.getElementById('pn-cantidad');
+        if (cant) cant.value = '1';
+        overlay.classList.add('open');
+        var desc = document.getElementById('pn-descripcion');
+        if (desc) setTimeout(function () { desc.focus(); }, 60);
+      };
+
+      window.cerrarModalProductoNuevo = function () {
+        overlay.classList.remove('open');
+      };
+
+      window.confirmarProductoNuevo = function (ev) {
+        ev.preventDefault();
+        var desc = (document.getElementById('pn-descripcion').value || '').trim();
+        var marca = (document.getElementById('pn-marca').value || '').trim();
+        var medidas = (document.getElementById('pn-medidas').value || '').trim();
+        var cantidad = Number(document.getElementById('pn-cantidad').value || '1');
+
+        if (!desc || !medidas || cantidad <= 0) return;
+
+        var especificacion = desc + (marca ? ' | Marca/Equipo: ' + marca : '') + ' | Ref: ' + medidas;
+        if (typeof window.agregarProductoNuevoAlPedido === 'function') {
+          window.agregarProductoNuevoAlPedido(especificacion, cantidad);
+        }
+        window.cerrarModalProductoNuevo();
+      };
+
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay) window.cerrarModalProductoNuevo();
+      });
+
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && overlay.classList.contains('open')) {
+          window.cerrarModalProductoNuevo();
+        }
+      });
+    })();
+  </script>
+</th:block>
+
+</body>
+</html>

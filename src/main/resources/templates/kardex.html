@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kardex Auditado — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('kardex')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Control', 'Kardex Auditado de Inventario')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Kardex Auditado de Movimientos</h1>
+          <p class="page-subtitle">
+            Registro cronológico inmutable de entradas, salidas por OT, devoluciones de herramientas y ajustes justificados.
+          </p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-warning" onclick="abrirModalAjusteKardex()">
+            Registrar Ajuste Auditado
+          </button>
+          <a th:href="@{/almacen/kardex/exportar/pdf(fechaInicio=${filtroFechaInicio}, fechaFin=${filtroFechaFin}, codigoOem=${filtroCodigoOem}, tipoMovimiento=${filtroTipoMovimiento})}"
+             class="btn btn-navy">
+            Exportar PDF
+          </a>
+          <a th:href="@{/almacen/kardex/exportar/excel(fechaInicio=${filtroFechaInicio}, fechaFin=${filtroFechaFin}, codigoOem=${filtroCodigoOem}, tipoMovimiento=${filtroTipoMovimiento})}"
+             class="btn btn-success">
+            Exportar Excel (.xlsx)
+          </a>
+        </div>
+      </div>
+
+      <div th:if="${error}" class="alert alert-danger" role="alert"><span th:text="${error}"></span></div>
+      <div th:if="${mensaje}" class="alert alert-success" role="status"><span th:text="${mensaje}"></span></div>
+
+      <!-- Filtros de Auditoría -->
+      <section class="card" aria-label="Filtros de Kardex">
+        <div class="card-body">
+          <form th:action="@{/almacen/kardex}" method="get" class="form-grid-4" style="align-items: end;">
+            <div class="form-group">
+              <label for="kx-fecha-inicio" class="form-label">Fecha Inicio</label>
+              <input id="kx-fecha-inicio" name="fechaInicio" type="date" class="form-control mono"
+                     th:value="${filtroFechaInicio}" />
+            </div>
+
+            <div class="form-group">
+              <label for="kx-fecha-fin" class="form-label">Fecha Fin</label>
+              <input id="kx-fecha-fin" name="fechaFin" type="date" class="form-control mono"
+                     th:value="${filtroFechaFin}" />
+            </div>
+
+            <div class="form-group">
+              <label for="kx-oem" class="form-label">Código OEM</label>
+              <input id="kx-oem" name="codigoOem" type="text" class="form-control mono"
+                     th:value="${filtroCodigoOem}" placeholder="Ej. P4WE6D" />
+            </div>
+
+            <div class="form-group">
+              <label for="kx-tipo" class="form-label">Tipo de Movimiento</label>
+              <select id="kx-tipo" name="tipoMovimiento" class="form-select">
+                <option value="">Todos los movimientos</option>
+                <option th:each="tm : ${tiposMovimiento}"
+                        th:value="${tm.name()}"
+                        th:text="${tm.name()}"
+                        th:selected="${filtroTipoMovimiento != null and filtroTipoMovimiento.name() == tm.name()}">
+                  ENTRADA
+                </option>
+              </select>
+            </div>
+
+            <div class="form-group span-full" style="flex-direction: row; justify-content: flex-end; gap: 10px;">
+              <a th:href="@{/almacen/kardex}" class="btn btn-secondary">Limpiar filtros</a>
+              <button type="submit" class="btn btn-primary">Aplicar filtros</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Tabla Cronológica Inmutable -->
+      <section class="card" aria-label="Historial de movimientos de Kardex">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Asientos de Kardex</h2>
+            <p class="card-subtitle">
+              Registros encontrados: <strong class="mono" th:text="${#lists.size(movimientos)}">0</strong>.
+              Los asientos no pueden editarse ni eliminarse; toda corrección se realiza vía ajuste auditado.
+            </p>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fecha y Hora</th>
+                <th>Código OEM</th>
+                <th>Descripción</th>
+                <th>Movimiento</th>
+                <th class="text-right">Cantidad</th>
+                <th class="text-right">Saldo Resultante</th>
+                <th>Documento</th>
+                <th>Responsable</th>
+                <th>Motivo / Justificación</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="m : ${movimientos}"
+                  th:with="esPositivo=${m.tipoMovimiento.name() == 'ENTRADA' or m.tipoMovimiento.name() == 'DEVOLUCION_HERRAMIENTA' or m.tipoMovimiento.name() == 'AJUSTE_POSITIVO'}">
+                <td class="mono" style="font-size: 0.76rem; white-space: nowrap;"
+                    th:text="${#temporals.format(m.fechaHora, 'yyyy-MM-dd HH:mm')}">2026-11-29 10:00</td>
+                <td class="mono" style="font-weight: 700; color: var(--fl-navy);" th:text="${m.insumo.codigoOem}">OEM</td>
+                <td style="font-size: 0.8rem;" th:text="${m.insumo.descripcionTecnica}">Descripción</td>
+                <td>
+                  <span th:if="${m.tipoMovimiento.name() == 'ENTRADA'}" class="badge badge-success">ENTRADA</span>
+                  <span th:if="${m.tipoMovimiento.name() == 'SALIDA'}" class="badge badge-danger">SALIDA</span>
+                  <span th:if="${m.tipoMovimiento.name() == 'DEVOLUCION_HERRAMIENTA'}" class="badge badge-info">DEVOLUCIÓN HERR.</span>
+                  <span th:if="${m.tipoMovimiento.name() == 'AJUSTE_POSITIVO'}" class="badge badge-success">AJUSTE (+)</span>
+                  <span th:if="${m.tipoMovimiento.name() == 'AJUSTE_NEGATIVO'}" class="badge badge-warning">AJUSTE (-)</span>
+                </td>
+                <td class="text-right mono"
+                    th:style="${esPositivo} ? 'color:var(--fl-success); font-weight:700;' : 'color:var(--fl-danger); font-weight:700;'"
+                    th:text="${(esPositivo ? '+' : '-') + m.cantidad}">+5</td>
+                <td class="text-right mono" style="font-weight: 700;" th:text="${m.stockSaldo}">12</td>
+                <td class="mono" style="font-size: 0.78rem;" th:text="${m.documentoReferencia}">GR-001</td>
+                <td style="font-size: 0.8rem;" th:text="${m.usuario.nombreCompleto}">Almacén</td>
+                <td style="font-size: 0.78rem; color: var(--fl-text-secondary);"
+                    th:text="${m.motivoJustificacion != null ? m.motivoJustificacion : '—'}">—</td>
+              </tr>
+              <tr th:if="${#lists.isEmpty(movimientos)}">
+                <td colspan="9" class="empty-state">
+                  No se encontraron movimientos de Kardex para los filtros seleccionados.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal de Ajuste Auditado -->
+<th:block th:replace="~{modales/modal-ajuste-kardex :: modalAjusteKardex}"></th:block>
+
+</body>
+</html>

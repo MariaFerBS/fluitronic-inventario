@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Catálogo de Existencias — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('catalogo')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Inventario', 'Catálogo de Existencias')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Catálogo de Existencias</h1>
+          <p class="page-subtitle" th:if="${esTecnico}">
+            Consulta en tiempo real de stock disponible, marca, especificaciones técnicas y ubicación en anaquel.
+          </p>
+          <p class="page-subtitle" th:unless="${esTecnico}">
+            Control maestro de repuestos oleohidráulicos y herramientas calibradas con trazabilidad de proveedores asociados.
+          </p>
+        </div>
+        <div class="page-actions" sec:authorize="hasRole('JEFE_ALMACEN')">
+          <a th:href="@{/almacen/recepcion}" class="btn btn-primary">
+            Registrar ingreso en almacén
+          </a>
+        </div>
+      </div>
+
+      <!-- KPIs de Existencias -->
+      <section class="kpi-grid" aria-label="Resumen de inventario">
+        <div class="kpi-card">
+          <span class="kpi-label">Ítems visibles</span>
+          <span class="kpi-value" id="kpi-total" th:text="${#lists.size(insumos)}">0</span>
+          <span class="kpi-foot">Catálogo activo Fluitronic</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Repuestos</span>
+          <span class="kpi-value" id="kpi-repuestos"
+                th:text="${#lists.size(insumos.?[tipoItem.name() == 'REPUESTO'])}">0</span>
+          <span class="kpi-foot">Válvulas, mangueras, filtros y sellos</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Herramientas</span>
+          <span class="kpi-value kpi-warning" id="kpi-herramientas"
+                th:text="${#lists.size(insumos.?[tipoItem.name() == 'HERRAMIENTA'])}">0</span>
+          <span class="kpi-foot">Equipos sujetos a retorno</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Stock crítico</span>
+          <span class="kpi-value kpi-danger" id="kpi-criticos"
+                th:text="${#lists.size(insumos.?[stockActual <= stockMinimo])}">0</span>
+          <span class="kpi-foot">Stock actual &le; stock mínimo</span>
+        </div>
+      </section>
+
+      <!-- Barra de Filtros Combinados (En vivo + Consulta servidor) -->
+      <section class="card" aria-label="Filtros del catálogo">
+        <div class="card-body">
+          <form th:action="@{/catalogo}" method="get" id="form-filtros-catalogo" class="filter-bar">
+            <div class="form-group">
+              <label for="filtro-q" class="form-label">Buscar por código OEM, descripción técnica o anaquel</label>
+              <input id="filtro-q"
+                     name="q"
+                     type="search"
+                     class="form-control"
+                     th:value="${filtroQ}"
+                     placeholder="Ej. P4WE6, manguera SAE 100R12, filtro retorno, A-01..." />
+            </div>
+
+            <div class="form-group">
+              <label for="filtro-marca" class="form-label">Marca</label>
+              <select id="filtro-marca" name="marca" class="form-select">
+                <option value="">Todas las marcas</option>
+                <option th:each="m : ${marcas}"
+                        th:value="${m}"
+                        th:text="${m}"
+                        th:selected="${m == filtroMarca}">
+                  Bosch Rexroth
+                </option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="filtro-tipo" class="form-label">Tipo de ítem</label>
+              <select id="filtro-tipo" name="tipoItem" class="form-select">
+                <option value="">Todos los tipos</option>
+                <option th:each="t : ${tiposItem}"
+                        th:value="${t.name()}"
+                        th:text="${t.name() == 'REPUESTO' ? 'Repuesto' : 'Herramienta'}"
+                        th:selected="${filtroTipo != null and filtroTipo.name() == t.name()}">
+                  Repuesto
+                </option>
+              </select>
+            </div>
+
+            <div style="display: flex; gap: 8px;">
+              <button type="submit" class="btn btn-primary">Filtrar</button>
+              <a th:href="@{/catalogo}" class="btn btn-secondary">Limpiar</a>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Tabla de Existencias -->
+      <section class="card" aria-label="Tabla de inventario">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Existencias en Almacén Central</h2>
+            <p class="card-subtitle">
+              Mostrando <strong id="lbl-conteo-filas" class="mono" th:text="${#lists.size(insumos)}">0</strong> registros.
+              Las filas resaltadas indican stock crítico o agotado.
+            </p>
+          </div>
+          <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.8125rem; font-weight: 600; cursor: pointer;">
+            <input type="checkbox" id="chk-solo-criticos" />
+            <span>Mostrar solo stock crítico</span>
+          </label>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table" id="tabla-catalogo">
+            <thead>
+              <tr>
+                <th>Código OEM</th>
+                <th>Tipo</th>
+                <th>Descripción Técnica</th>
+                <th>Marca</th>
+                <th>Anaquel</th>
+                <th class="text-right">Stock Actual</th>
+                <th class="text-right">Stock Mín.</th>
+                <th class="text-center">Estado</th>
+                <th class="text-center">Ficha</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-catalogo">
+              <tr th:each="item : ${insumos}"
+                  th:classappend="${item.stockActual <= item.stockMinimo} ? ' row-stock-critico' : ''"
+                  th:data-oem="${item.codigoOem}"
+                  th:data-desc="${item.descripcionTecnica}"
+                  th:data-marca="${item.marca}"
+                  th:data-tipo="${item.tipoItem.name()}"
+                  th:data-anaquel="${item.ubicacionAnaquel}"
+                  th:data-critico="${item.stockActual <= item.stockMinimo}">
+                <td class="mono" style="font-weight: 600; color: var(--fl-navy);" th:text="${item.codigoOem}">
+                  REX-4WE6D
+                </td>
+                <td>
+                  <span class="badge"
+                        th:classappend="${item.tipoItem.name() == 'HERRAMIENTA'} ? ' badge-warning' : ' badge-info'"
+                        th:text="${item.tipoItem.name()}">
+                    REPUESTO
+                  </span>
+                </td>
+                <td th:text="${item.descripcionTecnica}">Válvula direccional 4/3 CETOP 3</td>
+                <td th:text="${item.marca}">Bosch Rexroth</td>
+                <td class="mono" th:text="${item.ubicacionAnaquel}">A-01-N2</td>
+                <td class="text-right mono" style="font-weight: 700;">
+                  <span th:text="${item.stockActual}">0</span>
+                  <span style="font-size: 0.72rem; color: var(--fl-text-muted); font-weight: 500;"
+                        th:text="${item.unidadMedida}">UND</span>
+                </td>
+                <td class="text-right mono" th:text="${item.stockMinimo}">2</td>
+                <td class="text-center">
+                  <span th:if="${item.stockActual == 0}" class="badge badge-danger">Sin Stock</span>
+                  <span th:if="${item.stockActual > 0 and item.stockActual <= item.stockMinimo}"
+                        class="badge badge-danger">Stock Crítico</span>
+                  <span th:if="${item.stockActual > item.stockMinimo}"
+                        class="badge badge-success">Disponible</span>
+                </td>
+                <td class="text-center">
+                  <button type="button"
+                          class="btn btn-secondary btn-sm"
+                          th:attr="onclick='abrirModalFichaTecnica(' + ${item.idInsumo} + ')'">
+                    Ver ficha
+                  </button>
+                </td>
+              </tr>
+              <tr id="fila-sin-resultados" th:style="${#lists.isEmpty(insumos)} ? '' : 'display:none;'">
+                <td colspan="9" class="empty-state">
+                  No se encontraron repuestos ni herramientas con los criterios seleccionados.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal Ficha Técnica (incluye lógica Fetch hacia /api/inventario/ficha/{id}) -->
+<th:block th:replace="~{modales/modal-ficha-tecnica :: modalFichaTecnica}"></th:block>
+
+<script>
+  (function () {
+    var inputQ = document.getElementById('filtro-q');
+    var selectMarca = document.getElementById('filtro-marca');
+    var selectTipo = document.getElementById('filtro-tipo');
+    var chkCriticos = document.getElementById('chk-solo-criticos');
+    var tbody = document.getElementById('tbody-catalogo');
+    var filaVacia = document.getElementById('fila-sin-resultados');
+    var lblConteo = document.getElementById('lbl-conteo-filas');
+    var kpiTotal = document.getElementById('kpi-total');
+    var kpiRep = document.getElementById('kpi-repuestos');
+    var kpiHer = document.getElementById('kpi-herramientas');
+    var kpiCrit = document.getElementById('kpi-criticos');
+
+    function filtrarTablaEnTiempoReal() {
+      if (!tbody) return;
+      var q = (inputQ ? inputQ.value : '').trim().toLowerCase();
+      var marca = (selectMarca ? selectMarca.value : '').trim().toLowerCase();
+      var tipo = (selectTipo ? selectTipo.value : '').trim().toUpperCase();
+      var soloCriticos = chkCriticos ? chkCriticos.checked : false;
+
+      var filas = tbody.querySelectorAll('tr[data-oem]');
+      var visibles = 0;
+      var repuestos = 0;
+      var herramientas = 0;
+      var criticos = 0;
+
+      filas.forEach(function (tr) {
+        var fOem = (tr.getAttribute('data-oem') || '').toLowerCase();
+        var fDesc = (tr.getAttribute('data-desc') || '').toLowerCase();
+        var fMarca = (tr.getAttribute('data-marca') || '').toLowerCase();
+        var fTipo = (tr.getAttribute('data-tipo') || '').toUpperCase();
+        var fAnaquel = (tr.getAttribute('data-anaquel') || '').toLowerCase();
+        var fCritico = tr.getAttribute('data-critico') === 'true';
+
+        var matchQ = !q || fOem.indexOf(q) !== -1 || fDesc.indexOf(q) !== -1 || fAnaquel.indexOf(q) !== -1 || fMarca.indexOf(q) !== -1;
+        var matchMarca = !marca || fMarca === marca;
+        var matchTipo = !tipo || fTipo === tipo;
+        var matchCritico = !soloCriticos || fCritico;
+
+        var visible = matchQ && matchMarca && matchTipo && matchCritico;
+        tr.style.display = visible ? '' : 'none';
+
+        if (visible) {
+          visibles += 1;
+          if (fTipo === 'HERRAMIENTA') herramientas += 1;
+          else repuestos += 1;
+          if (fCritico) criticos += 1;
+        }
+      });
+
+      if (filaVacia) filaVacia.style.display = visibles === 0 ? '' : 'none';
+      if (lblConteo) lblConteo.textContent = String(visibles);
+      if (kpiTotal) kpiTotal.textContent = String(visibles);
+      if (kpiRep) kpiRep.textContent = String(repuestos);
+      if (kpiHer) kpiHer.textContent = String(herramientas);
+      if (kpiCrit) kpiCrit.textContent = String(criticos);
+    }
+
+    if (inputQ) inputQ.addEventListener('input', filtrarTablaEnTiempoReal);
+    if (selectMarca) selectMarca.addEventListener('change', filtrarTablaEnTiempoReal);
+    if (selectTipo) selectTipo.addEventListener('change', filtrarTablaEnTiempoReal);
+    if (chkCriticos) chkCriticos.addEventListener('change', filtrarTablaEnTiempoReal);
+  })();
+</script>
+
+</body>
+</html>

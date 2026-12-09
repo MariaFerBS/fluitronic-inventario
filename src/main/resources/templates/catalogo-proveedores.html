@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="_csrf" th:content="${_csrf.token}" />
+  <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+  <title>Catálogo de Proveedores — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('proveedores')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Almacén', 'Proveedores y Matriz N:M')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Gestión de Proveedores y Abastecimiento N:M</h1>
+          <p class="page-subtitle">
+            Administra proveedores homologados (RUC 11 dígitos) y asigna código comercial, precio referencial, días de entrega y proveedor preferente por ítem.
+          </p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-primary" onclick="abrirModalProveedor(null)">
+            + Nuevo Proveedor
+          </button>
+        </div>
+      </div>
+
+      <div th:if="${error}" class="alert alert-danger" role="alert"><span th:text="${error}"></span></div>
+      <div th:if="${mensaje}" class="alert alert-success" role="status"><span th:text="${mensaje}"></span></div>
+      <div id="prov-ajax-alerta" class="alert alert-success" style="display: none;" role="status"></div>
+
+      <!-- SECCIÓN 1: MATRIZ MULTI-PROVEEDOR N:M POR ÍTEM -->
+      <section class="card" aria-label="Matriz de proveedores por ítem">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Relación Multi-Proveedor por Repuesto o Herramienta</h2>
+            <p class="card-subtitle">Selecciona un ítem para ver y administrar sus proveedores homologados y preferente.</p>
+          </div>
+        </div>
+
+        <div class="card-body taller-grid">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="select-insumo-nm" class="form-label">Seleccionar ítem del catálogo</label>
+              <select id="select-insumo-nm"
+                      class="form-select"
+                      th:data-ficha-base="@{/api/inventario/ficha/}"
+                      th:data-vinculo-url="@{/api/almacen/insumo-proveedor}"
+                      onchange="cargarProveedoresDeInsumo()">
+                <option value="">-- Seleccione un repuesto o herramienta --</option>
+                <option th:each="item : ${insumos}"
+                        th:value="${item.idInsumo}"
+                        th:text="${item.codigoOem + ' — ' + item.descripcionTecnica + ' (' + item.marca + ')'}">
+                  OEM — Descripción
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Proveedor / RUC</th>
+                  <th>Cód. Parte Comercial</th>
+                  <th class="text-right">Precio Ref. (S/)</th>
+                  <th class="text-right">Entrega (días)</th>
+                  <th class="text-center">Preferencia</th>
+                  <th class="text-center">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-relaciones-nm">
+                <tr>
+                  <td colspan="6" class="empty-state">
+                    Selecciona un ítem en el listado superior para consultar sus proveedores asociados.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Formulario para vincular / actualizar relación N:M -->
+          <form th:action="@{/almacen/proveedores/vincular}" method="post" id="form-vincular-nm"
+                style="border-top: 1px solid var(--fl-border); padding-top: 16px;"
+                onsubmit="guardarVinculoAjax(event)">
+            <h3 style="font-size: 0.92rem; margin-bottom: 12px;">Vincular o Actualizar Proveedor al Ítem Seleccionado</h3>
+            <div class="form-grid-4">
+              <div class="form-group span-2">
+                <label for="nm-proveedor" class="form-label">Proveedor <span class="required">*</span></label>
+                <select id="nm-proveedor"
+                        name="idProveedor"
+                        class="form-select"
+                        data-create-provider="true"
+                        data-placeholder="Buscar o crear proveedor..."
+                        required>
+                  <option value="">-- Seleccionar proveedor --</option>
+                  <option th:each="p : ${proveedores}"
+                          th:if="${p.estadoActivo}"
+                          th:value="${p.idProveedor}"
+                          th:text="${p.razonSocial + ' (RUC ' + p.ruc + ')'}">
+                    Proveedor
+                  </option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="nm-cod-parte" class="form-label">Código Parte Proveedor <span class="required">*</span></label>
+                <input id="nm-cod-parte" name="codigoParteProveedor" type="text" class="form-control mono"
+                       placeholder="Ej. HID-4WE6-24V" required />
+              </div>
+
+              <div class="form-group">
+                <label for="nm-precio" class="form-label">Precio Referencial (S/) <span class="required">*</span></label>
+                <input id="nm-precio" name="precioReferencial" type="number" min="0" step="0.01"
+                       class="form-control mono" placeholder="0.00" required />
+              </div>
+
+              <div class="form-group">
+                <label for="nm-dias" class="form-label">Tiempo Entrega (días) <span class="required">*</span></label>
+                <input id="nm-dias" name="tiempoEntregaDias" type="number" min="1" value="3"
+                       class="form-control mono" required />
+              </div>
+
+              <div class="form-group" style="justify-content: flex-end;">
+                <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.84rem; font-weight: 600; min-height: 40px; cursor: pointer;">
+                  <input id="nm-preferente" name="esProveedorPreferente" type="checkbox" value="true" />
+                  <span>&#9733; Marcar como Preferente</span>
+                </label>
+              </div>
+
+              <div class="form-group span-2" style="justify-content: flex-end; align-items: flex-end;">
+                <button type="submit" class="btn btn-primary">Guardar relación ítem-proveedor</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- SECCIÓN 2: DIRECTORIO DE PROVEEDORES -->
+      <section class="card" aria-label="Directorio maestro de proveedores">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Directorio de Proveedores Homologados</h2>
+            <p class="card-subtitle">Validación obligatoria de RUC peruano de 11 dígitos numéricos.</p>
+          </div>
+          <span class="badge badge-info mono" th:text="${#lists.size(proveedores) + ' registrados'}">0 registrados</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>RUC</th>
+                <th>Razón Social</th>
+                <th>Contacto</th>
+                <th>Teléfono / Correo</th>
+                <th>Dirección</th>
+                <th class="text-center">Estado</th>
+                <th class="text-center">Editar</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="p : ${proveedores}">
+                <td class="mono" style="font-weight: 700; color: var(--fl-navy);" th:text="${p.ruc}">20512345678</td>
+                <td style="font-weight: 600;" th:text="${p.razonSocial}">Hidráulica Industrial del Perú S.A.C.</td>
+                <td th:text="${p.nombreContacto}">Contacto</td>
+                <td>
+                  <div class="mono" style="font-size: 0.78rem;" th:text="${p.telefonoContacto}">999-000-000</div>
+                  <div style="font-size: 0.76rem; color: var(--fl-text-muted);" th:text="${p.correoContacto}">ventas@ejemplo.pe</div>
+                </td>
+                <td style="font-size: 0.8rem;" th:text="${p.direccion}">Lima</td>
+                <td class="text-center">
+                  <span th:if="${p.estadoActivo}" class="badge badge-success">Activo</span>
+                  <span th:unless="${p.estadoActivo}" class="badge badge-danger">Inactivo</span>
+                </td>
+                <td class="text-center">
+                  <button type="button"
+                          class="btn btn-secondary btn-sm"
+                          th:data-id="${p.idProveedor}"
+                          th:data-ruc="${p.ruc}"
+                          th:data-razon="${p.razonSocial}"
+                          th:data-contacto="${p.nombreContacto}"
+                          th:data-telefono="${p.telefonoContacto}"
+                          th:data-correo="${p.correoContacto}"
+                          th:data-direccion="${p.direccion}"
+                          th:data-activo="${p.estadoActivo}"
+                          onclick="editarProveedorDesdeBoton(this)">
+                    Editar
+                  </button>
+                </td>
+              </tr>
+              <tr th:if="${#lists.isEmpty(proveedores)}">
+                <td colspan="7" class="empty-state">No existen proveedores registrados.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal Alta/Edición de Proveedor -->
+<th:block th:replace="~{modales/modal-proveedor :: modalProveedor}"></th:block>
+
+<script>
+  (function () {
+    var selectInsumo = document.getElementById('select-insumo-nm');
+    var tbodyNm = document.getElementById('tbody-relaciones-nm');
+    var alertaAjax = document.getElementById('prov-ajax-alerta');
+
+    function esc(v) {
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getCsrfHeaders() {
+      var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+      var token = document.querySelector('meta[name="_csrf"]');
+      var headerName = document.querySelector('meta[name="_csrf_header"]');
+      if (token && headerName) {
+        headers[headerName.getAttribute('content')] = token.getAttribute('content');
+      }
+      return headers;
+    }
+
+    function mostrarAviso(tipo, texto) {
+      if (!alertaAjax) return;
+      alertaAjax.className = 'alert ' + (tipo === 'error' ? 'alert-danger' : 'alert-success');
+      alertaAjax.textContent = texto;
+      alertaAjax.style.display = 'flex';
+    }
+
+    window.cargarProveedoresDeInsumo = function () {
+      var idInsumo = selectInsumo ? selectInsumo.value : '';
+      if (!idInsumo) {
+        tbodyNm.innerHTML = '<tr><td colspan="6" class="empty-state">Selecciona un ítem en el listado superior para consultar sus proveedores asociados.</td></tr>';
+        return;
+      }
+
+      var base = selectInsumo.getAttribute('data-ficha-base') || '/api/inventario/ficha/';
+      tbodyNm.innerHTML = '<tr><td colspan="6" class="empty-state">Cargando proveedores asociados...</td></tr>';
+
+      fetch(base + idInsumo, { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          var lista = Array.isArray(data.proveedores) ? data.proveedores : [];
+          if (lista.length === 0) {
+            tbodyNm.innerHTML = '<tr><td colspan="6" class="empty-state">Este ítem aún no tiene proveedores vinculados. Usa el formulario inferior para asociarlo.</td></tr>';
+            return;
+          }
+
+          tbodyNm.innerHTML = lista.map(function (p) {
+            var prefBadge = p.esProveedorPreferente
+              ? '<span class="badge badge-success">&#9733; Preferente</span>'
+              : '<span class="badge badge-neutral">Alterno</span>';
+
+            var btnPref = p.esProveedorPreferente
+              ? '<span style="font-size:0.75rem; color:var(--fl-text-muted);">Actual preferente</span>'
+              : '<button type="button" class="btn btn-secondary btn-sm" ' +
+                'data-insumo="' + esc(idInsumo) + '" ' +
+                'data-proveedor="' + esc(p.idProveedor) + '" ' +
+                'data-cod="' + esc(p.codigoParteProveedor) + '" ' +
+                'data-precio="' + Number(p.precioReferencial || 0) + '" ' +
+                'data-dias="' + Number(p.tiempoEntregaDias || 3) + '" ' +
+                'onclick="marcarPreferenteDesdeBoton(this)">' +
+                '&#9733; Hacer preferente</button>';
+
+            return (
+              '<tr>' +
+                '<td><div style="font-weight:600; color:var(--fl-navy);">' + esc(p.razonSocial) + '</div>' +
+                '<div class="mono" style="font-size:0.74rem; color:var(--fl-text-muted);">RUC ' + esc(p.ruc) + '</div></td>' +
+                '<td class="mono">' + esc(p.codigoParteProveedor) + '</td>' +
+                '<td class="text-right mono" style="font-weight:700;">S/ ' + Number(p.precioReferencial || 0).toFixed(2) + '</td>' +
+                '<td class="text-right mono">' + esc(p.tiempoEntregaDias) + ' d</td>' +
+                '<td class="text-center">' + prefBadge + '</td>' +
+                '<td class="text-center">' + btnPref + '</td>' +
+              '</tr>'
+            );
+          }).join('');
+        })
+        .catch(function () {
+          tbodyNm.innerHTML = '<tr><td colspan="6" class="empty-state">Error al cargar los proveedores del ítem.</td></tr>';
+        });
+    };
+
+    window.marcarPreferenteDesdeBoton = function (btn) {
+      var url = selectInsumo.getAttribute('data-vinculo-url') || '/api/almacen/insumo-proveedor';
+      fetch(url, {
+        method: 'POST',
+        headers: getCsrfHeaders(),
+        body: JSON.stringify({
+          idInsumo: Number(btn.getAttribute('data-insumo')),
+          idProveedor: Number(btn.getAttribute('data-proveedor')),
+          codigoParteProveedor: btn.getAttribute('data-cod'),
+          precioReferencial: Number(btn.getAttribute('data-precio')),
+          tiempoEntregaDias: Number(btn.getAttribute('data-dias')),
+          esProveedorPreferente: true
+        })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.error || 'No se pudo actualizar la preferencia.');
+          mostrarAviso('ok', 'Proveedor preferente actualizado correctamente.');
+          window.cargarProveedoresDeInsumo();
+        })
+        .catch(function (err) { mostrarAviso('error', err.message); });
+    };
+
+    window.guardarVinculoAjax = function (ev) {
+      ev.preventDefault();
+      var idInsumo = selectInsumo ? selectInsumo.value : '';
+      if (!idInsumo) {
+        mostrarAviso('error', 'Selecciona primero un ítem del catálogo en la parte superior.');
+        return;
+      }
+
+      var url = selectInsumo.getAttribute('data-vinculo-url') || '/api/almacen/insumo-proveedor';
+      var payload = {
+        idInsumo: Number(idInsumo),
+        idProveedor: Number(document.getElementById('nm-proveedor').value),
+        codigoParteProveedor: document.getElementById('nm-cod-parte').value.trim(),
+        precioReferencial: Number(document.getElementById('nm-precio').value),
+        tiempoEntregaDias: Number(document.getElementById('nm-dias').value),
+        esProveedorPreferente: document.getElementById('nm-preferente').checked
+      };
+
+      fetch(url, {
+        method: 'POST',
+        headers: getCsrfHeaders(),
+        body: JSON.stringify(payload)
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.error || 'No se pudo vincular el proveedor.');
+          mostrarAviso('ok', 'Relación N:M guardada correctamente.');
+          document.getElementById('nm-cod-parte').value = '';
+          document.getElementById('nm-precio').value = '';
+          document.getElementById('nm-preferente').checked = false;
+          window.cargarProveedoresDeInsumo();
+        })
+        .catch(function (err) { mostrarAviso('error', err.message); });
+    };
+
+    window.editarProveedorDesdeBoton = function (btn) {
+      window.abrirModalProveedor({
+        idProveedor: btn.getAttribute('data-id'),
+        ruc: btn.getAttribute('data-ruc'),
+        razonSocial: btn.getAttribute('data-razon'),
+        nombreContacto: btn.getAttribute('data-contacto'),
+        telefonoContacto: btn.getAttribute('data-telefono'),
+        correoContacto: btn.getAttribute('data-correo'),
+        direccion: btn.getAttribute('data-direccion'),
+        estadoActivo: btn.getAttribute('data-activo') === 'true'
+      });
+    };
+  })();
+</script>
+
+</body>
+</html>

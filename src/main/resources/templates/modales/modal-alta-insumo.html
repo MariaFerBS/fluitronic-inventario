@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="modalAltaInsumo">
+  <div id="modal-alta-insumo"
+       class="modal-overlay"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="alta-insumo-title"
+       th:data-endpoint-insumo="@{/api/almacen/insumo/alta-rapida}"
+       th:data-endpoint-vinculo="@{/api/almacen/insumo-proveedor}">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="alta-insumo-title" class="modal-title">Alta Rápida de Repuesto o Herramienta</h3>
+          <p class="modal-subtitle">
+            Registra el nuevo ítem en el catálogo maestro y vincula opcionalmente su primer proveedor preferente.
+          </p>
+        </div>
+        <button type="button" class="modal-close" onclick="cerrarModalAltaInsumo()" aria-label="Cerrar modal">
+          &times;
+        </button>
+      </div>
+
+      <form id="form-alta-insumo" onsubmit="guardarAltaRapidaInsumo(event)">
+        <div class="modal-body">
+          <div id="alta-insumo-error" class="alert alert-danger" style="display: none;"></div>
+
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label for="ai-codigo-oem" class="form-label">Código OEM <span class="required">*</span></label>
+              <input id="ai-codigo-oem" type="text" class="form-control mono" maxlength="50" required />
+            </div>
+
+            <div class="form-group">
+              <label for="ai-tipo-item" class="form-label">Tipo de Ítem <span class="required">*</span></label>
+              <select id="ai-tipo-item" class="form-select" required>
+                <option value="REPUESTO">Repuesto</option>
+                <option value="HERRAMIENTA">Herramienta</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="ai-marca" class="form-label">Marca <span class="required">*</span></label>
+              <input id="ai-marca" type="text" class="form-control" placeholder="Ej. Bosch Rexroth, Parker, Gates" required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="ai-descripcion" class="form-label">Descripción Técnica Completa <span class="required">*</span></label>
+            <input id="ai-descripcion" type="text" class="form-control"
+                   placeholder="Ej. Válvula direccional 4/3 CETOP 3 24VDC centro cerrado" maxlength="255" required />
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label for="ai-unidad" class="form-label">Unidad de Medida <span class="required">*</span></label>
+              <select id="ai-unidad" class="form-select" required>
+                <option value="UND">UND (Unidad)</option>
+                <option value="KIT">KIT (Juego/Kit)</option>
+                <option value="MTR">MTR (Metro)</option>
+                <option value="GLN">GLN (Galón)</option>
+                <option value="PAR">PAR (Par)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="ai-stock-min" class="form-label">Stock Mínimo <span class="required">*</span></label>
+              <input id="ai-stock-min" type="number" min="0" value="2" class="form-control mono" required />
+            </div>
+
+            <div class="form-group">
+              <label for="ai-anaquel" class="form-label">Ubicación en Anaquel <span class="required">*</span></label>
+              <input id="ai-anaquel" type="text" class="form-control mono" placeholder="Ej. A-03-N1" maxlength="40" required />
+            </div>
+          </div>
+
+          <!-- Vinculación obligatoria del primer proveedor al dar de alta un nuevo ítem -->
+          <div style="border-top: 1px solid var(--fl-border); padding-top: 14px; display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size: 0.85rem; font-weight: 700; color: var(--fl-navy);">
+              Proveedor inicial del nuevo producto <span class="required">*</span>
+            </div>
+
+            <div id="ai-seccion-proveedor" class="form-grid-4">
+              <div class="form-group span-2">
+                <label for="ai-id-proveedor" class="form-label">
+                  Proveedor Homologado <span class="required">*</span>
+                </label>
+                <select id="ai-id-proveedor"
+                        class="form-select"
+                        data-create-provider="true"
+                        data-placeholder="Escribe razón social o RUC..."
+                        required>
+                  <option value="">-- Seleccionar proveedor --</option>
+                  <option th:each="p : ${proveedoresActivos}"
+                          th:value="${p.idProveedor}"
+                          th:data-ruc="${p.ruc}"
+                          th:data-razon="${p.razonSocial}"
+                          th:text="${p.razonSocial + ' (RUC ' + p.ruc + ')'}">
+                    Proveedor S.A.C.
+                  </option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="ai-cod-parte" class="form-label">Cód. Parte Comercial</label>
+                <input id="ai-cod-parte" type="text" class="form-control mono" placeholder="Ej. PRV-1042" />
+              </div>
+
+              <div class="form-group">
+                <label for="ai-precio-ref" class="form-label">Precio Ref. (S/)</label>
+                <input id="ai-precio-ref" type="number" min="0" step="0.01" value="0.00" class="form-control mono" />
+              </div>
+
+              <div class="form-group">
+                <label for="ai-dias-entrega" class="form-label">Entrega (días)</label>
+                <input id="ai-dias-entrega" type="number" min="1" value="3" class="form-control mono" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="cerrarModalAltaInsumo()">Cancelar</button>
+          <button type="submit" id="btn-guardar-alta-insumo" class="btn btn-primary">
+            Guardar Ítem y Continuar Recepción
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var overlay = document.getElementById('modal-alta-insumo');
+      var form = document.getElementById('form-alta-insumo');
+      var errEl = document.getElementById('alta-insumo-error');
+      var btnSave = document.getElementById('btn-guardar-alta-insumo');
+      if (!overlay || !form) return;
+
+      function getCsrfHeaders() {
+        var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        var token = document.querySelector('meta[name="_csrf"]');
+        var headerName = document.querySelector('meta[name="_csrf_header"]');
+        if (token && headerName) {
+          headers[headerName.getAttribute('content')] = token.getAttribute('content');
+        }
+        return headers;
+      }
+
+      window.abrirModalAltaInsumo = function (codigoPrellenado) {
+        form.reset();
+        if (errEl) errEl.style.display = 'none';
+        var oemInput = document.getElementById('ai-codigo-oem');
+        if (oemInput) oemInput.value = (codigoPrellenado || '').toUpperCase();
+        var stockMin = document.getElementById('ai-stock-min');
+        if (stockMin) stockMin.value = '2';
+        var dias = document.getElementById('ai-dias-entrega');
+        if (dias) dias.value = '3';
+        var provSel = document.getElementById('ai-id-proveedor');
+        if (provSel) provSel.dispatchEvent(new CustomEvent('fl:refresh-select'));
+        overlay.classList.add('open');
+      };
+
+      window.cerrarModalAltaInsumo = function () {
+        overlay.classList.remove('open');
+      };
+
+      window.guardarAltaRapidaInsumo = function (ev) {
+        ev.preventDefault();
+        if (errEl) errEl.style.display = 'none';
+
+        var provSelect = document.getElementById('ai-id-proveedor');
+        var idProvVal = provSelect ? provSelect.value : '';
+        if (!idProvVal) {
+          if (errEl) {
+            errEl.textContent = 'Debes seleccionar el proveedor inicial para el nuevo producto.';
+            errEl.style.display = 'flex';
+          }
+          return;
+        }
+
+        if (btnSave) btnSave.disabled = true;
+
+        var epInsumo = overlay.getAttribute('data-endpoint-insumo') || '/api/almacen/insumo/alta-rapida';
+        var epVinculo = overlay.getAttribute('data-endpoint-vinculo') || '/api/almacen/insumo-proveedor';
+
+        var payloadInsumo = {
+          codigoOem: document.getElementById('ai-codigo-oem').value.trim().toUpperCase(),
+          tipoItem: document.getElementById('ai-tipo-item').value,
+          descripcionTecnica: document.getElementById('ai-descripcion').value.trim(),
+          marca: document.getElementById('ai-marca').value.trim(),
+          unidadMedida: document.getElementById('ai-unidad').value,
+          stockMinimo: Number(document.getElementById('ai-stock-min').value || '0'),
+          ubicacionAnaquel: document.getElementById('ai-anaquel').value.trim().toUpperCase()
+        };
+
+        var headers = getCsrfHeaders();
+        var selectedOpt = provSelect.options[provSelect.selectedIndex];
+
+        fetch(epInsumo, {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify(payloadInsumo)
+        })
+          .then(function (resp) {
+            return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+          })
+          .then(function (res) {
+            if (!res.ok || !res.data.ok) {
+              throw new Error(res.data.error || 'No se pudo crear el ítem.');
+            }
+            var creado = res.data;
+            var codParte = document.getElementById('ai-cod-parte').value.trim() || creado.codigoOem;
+            var precioRef = Number(document.getElementById('ai-precio-ref').value || '0');
+            var diasEntrega = Number(document.getElementById('ai-dias-entrega').value || '3');
+
+            return fetch(epVinculo, {
+              method: 'POST',
+              headers: headers,
+              body: JSON.stringify({
+                idInsumo: creado.idInsumo,
+                idProveedor: Number(idProvVal),
+                codigoParteProveedor: codParte,
+                precioReferencial: precioRef,
+                tiempoEntregaDias: diasEntrega,
+                esProveedorPreferente: true
+              })
+            }).then(function () {
+              creado.proveedores = [{
+                idProveedor: Number(idProvVal),
+                ruc: selectedOpt ? (selectedOpt.getAttribute('data-ruc') || '') : '',
+                razonSocial: selectedOpt ? (selectedOpt.getAttribute('data-razon') || selectedOpt.textContent) : '',
+                codigoParteProveedor: codParte,
+                precioReferencial: precioRef,
+                tiempoEntregaDias: diasEntrega,
+                esProveedorPreferente: true
+              }];
+              return creado;
+            });
+          })
+          .then(function (creado) {
+            window.cerrarModalAltaInsumo();
+            if (typeof window.seleccionarInsumoEnRecepcion === 'function') {
+              window.seleccionarInsumoEnRecepcion(creado);
+            }
+          })
+          .catch(function (err) {
+            if (errEl) {
+              errEl.textContent = err.message || 'Error al registrar el nuevo ítem.';
+              errEl.style.display = 'flex';
+            }
+          })
+          .finally(function () {
+            if (btnSave) btnSave.disabled = false;
+          });
+      };
+
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay) window.cerrarModalAltaInsumo();
+      });
+    })();
+  </script>
+</th:block>
+
+</body>
+</html>

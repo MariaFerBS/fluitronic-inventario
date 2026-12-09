@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="_csrf" th:content="${_csrf.token}" />
+  <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+  <title>Requerimientos de Compra — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('requerimientos')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Compras', 'Requerimientos de Compra')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Requerimientos de Compra</h1>
+          <p class="page-subtitle">
+            Revisa borradores consolidados de taller divididos en repuestos habituales en déficit y componentes nuevos por cotizar, formaliza a EMITIDA y exporta a PDF.
+          </p>
+        </div>
+      </div>
+
+      <div class="quick-guide-bar" role="note" aria-label="Guía rápida de Requerimientos de Compra">
+        <span class="quick-guide-step"><span class="quick-guide-num">1</span> Ajusta cantidades y selecciona proveedor homologado (o créalo desde el combo)</span>
+        <span class="quick-guide-step"><span class="quick-guide-num">2</span> Pulsa <strong>Guardar y Formalizar (EMITIDA)</strong> en 1 clic</span>
+        <span class="quick-guide-step"><span class="quick-guide-num">3</span> Descarga el PDF oficial o marca Atendida al ingresar stock</span>
+      </div>
+
+      <div th:if="${error}" class="alert alert-danger" role="alert"><span th:text="${error}"></span></div>
+      <div th:if="${mensaje}" class="alert alert-success" role="status"><span th:text="${mensaje}"></span></div>
+      <div id="req-ajax-msg" class="alert alert-success" style="display: none;" role="status"></div>
+
+      <!-- KPIs de Compras -->
+      <section class="kpi-grid" aria-label="Resumen de requerimientos">
+        <div class="kpi-card">
+          <span class="kpi-label">Total Requerimientos</span>
+          <span class="kpi-value" th:text="${#lists.size(solicitudes)}">0</span>
+          <span class="kpi-foot">Consolidados de almacén</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">En Borrador</span>
+          <span class="kpi-value kpi-warning" th:text="${countBorrador}">0</span>
+          <span class="kpi-foot">Editables antes de emitir</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Emitidas</span>
+          <span class="kpi-value kpi-success" th:text="${countEmitidas}">0</span>
+          <span class="kpi-foot">Enviadas a Compras</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Atendidas</span>
+          <span class="kpi-value" th:text="${countAtendidas}">0</span>
+          <span class="kpi-foot">Abastecidas en almacén</span>
+        </div>
+      </section>
+
+      <!-- Listado de Solicitudes de Compra -->
+      <div class="taller-grid">
+        <article th:each="sol : ${solicitudes}"
+                 class="card"
+                 th:id="${'req-card-' + sol.idSolicitud}"
+                 th:with="esBorrador=${sol.estado.name() == 'BORRADOR'},
+                          habituales=${habitualesPorSolicitud[sol.idSolicitud]},
+                          nuevos=${nuevosPorSolicitud[sol.idSolicitud]}">
+
+          <div class="card-header">
+            <div>
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <h2 class="card-title mono" th:text="${sol.codigoRequerimiento}">REQ-2026-0001</h2>
+                <span th:if="${sol.estado.name() == 'BORRADOR'}" class="badge badge-warning">BORRADOR</span>
+                <span th:if="${sol.estado.name() == 'EMITIDA'}" class="badge badge-success">EMITIDA</span>
+                <span th:if="${sol.estado.name() == 'ATENDIDA'}" class="badge badge-info">ATENDIDA</span>
+              </div>
+              <p class="card-subtitle">
+                Generado por <strong th:text="${sol.usuarioAlmacen.nombreCompleto}">Almacén</strong>
+                &middot; Fecha:
+                <span class="mono" th:text="${#temporals.format(sol.fechaEmision, 'yyyy-MM-dd HH:mm')}">2026-11-28 15:00</span>
+              </p>
+            </div>
+
+            <div class="page-actions">
+              <a th:href="@{/compras/requerimientos/{id}/pdf(id=${sol.idSolicitud})}" class="btn btn-secondary btn-sm">
+                Descargar PDF
+              </a>
+
+              <button th:if="${esBorrador}"
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      th:data-id="${sol.idSolicitud}"
+                      th:data-api-url="@{/compras/requerimientos/{id}/api(id=${sol.idSolicitud})}"
+                      onclick="guardarBorradorRequerimientoAjax(this, false)">
+                Guardar Borrador
+              </button>
+
+              <form th:if="${esBorrador}"
+                    th:id="${'form-emitir-' + sol.idSolicitud}"
+                    th:action="@{/compras/requerimientos/{id}/emitir(id=${sol.idSolicitud})}"
+                    method="post"
+                    style="display: inline;">
+                <button type="button"
+                        class="btn btn-success btn-sm"
+                        th:data-id="${sol.idSolicitud}"
+                        th:data-api-url="@{/compras/requerimientos/{id}/api(id=${sol.idSolicitud})}"
+                        onclick="guardarBorradorRequerimientoAjax(this, true)">
+                  Guardar y Formalizar (EMITIDA)
+                </button>
+              </form>
+
+              <form th:if="${sol.estado.name() == 'EMITIDA'}"
+                    th:action="@{/compras/requerimientos/{id}/atender(id=${sol.idSolicitud})}"
+                    method="post"
+                    style="display: inline;">
+                <button type="submit" class="btn btn-navy btn-sm">
+                  Marcar Atendida
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card-body taller-grid">
+            <div class="form-group">
+              <label th:for="${'obs-' + sol.idSolicitud}" class="form-label">Referencia de Órdenes de Trabajo / Observaciones</label>
+              <input th:id="${'obs-' + sol.idSolicitud}"
+                     type="text"
+                     class="form-control req-obs-input"
+                     th:value="${sol.observacionesTaller}"
+                     th:disabled="${!esBorrador}" />
+            </div>
+
+            <!-- SUBSECCIÓN A: REPUESTOS HABITUALES EN DÉFICIT -->
+            <div>
+              <h3 style="font-size: 0.92rem; margin-bottom: 10px; color: var(--fl-navy);">
+                1. Repuestos Habituales en Déficit (<span class="mono" th:text="${habituales != null ? #lists.size(habituales) : 0}">0</span>)
+              </h3>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Código OEM</th>
+                      <th>Descripción Técnica</th>
+                      <th class="text-right">Cant. Requerida</th>
+                      <th>Proveedor Homologado</th>
+                      <th class="text-right">Precio Ref. (S/)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr th:each="det : ${habituales}"
+                        class="req-detalle-row"
+                        th:data-det-id="${det.idDetSolicitud}"
+                        th:with="homIds=${homologadosIdsPorInsumo[det.insumo.idInsumo]}">
+                      <td class="mono" style="font-weight: 700;" th:text="${det.insumo.codigoOem}">OEM</td>
+                      <td>
+                        <div th:text="${det.insumo.descripcionTecnica}">Descripción</div>
+                        <div style="font-size: 0.74rem; color: var(--fl-text-muted);"
+                             th:text="${det.insumo.marca + ' · Stock actual: ' + det.insumo.stockActual + ' ' + det.insumo.unidadMedida}">
+                          Marca
+                        </div>
+                      </td>
+                      <td class="text-right">
+                        <input type="number"
+                               min="1"
+                               class="form-control mono req-cant-input"
+                               style="width: 90px; margin-left: auto; text-align: right;"
+                               th:value="${det.cantidadRequerida}"
+                               th:disabled="${!esBorrador}" />
+                      </td>
+                      <td>
+                        <select class="form-select req-prov-select"
+                                data-create-provider="true"
+                                data-placeholder="Buscar o crear proveedor..."
+                                th:disabled="${!esBorrador}"
+                                onchange="actualizarPrecioReferencialFila(this)">
+                          <option value="" data-precio="">-- Sin asignar --</option>
+                          <!-- Priorizar proveedores homologados de este insumo con su precio referencial -->
+                          <option th:each="ip : ${det.insumo.proveedores}"
+                                  th:value="${ip.proveedor.idProveedor}"
+                                  th:data-precio="${ip.precioReferencial}"
+                                  th:selected="${det.proveedorSugerido != null and det.proveedorSugerido.idProveedor == ip.proveedor.idProveedor}"
+                                  th:text="${(ip.esProveedorPreferente ? '★ ' : '') + ip.proveedor.razonSocial + ' — S/ ' + #numbers.formatDecimal(ip.precioReferencial != null ? ip.precioReferencial : 0, 1, 2) + ' (' + ip.tiempoEntregaDias + 'd)'}">
+                            Proveedor Homologado
+                          </option>
+                          <!-- Otros proveedores activos generales (sin proyección SpEL) -->
+                          <option th:each="prov : ${proveedoresActivos}"
+                                  th:if="${homIds == null or !homIds.contains(prov.idProveedor)}"
+                                  th:value="${prov.idProveedor}"
+                                  data-precio=""
+                                  th:selected="${det.proveedorSugerido != null and det.proveedorSugerido.idProveedor == prov.idProveedor}"
+                                  th:text="${prov.razonSocial + ' (RUC ' + prov.ruc + ')'}">
+                            Otro proveedor
+                          </option>
+                        </select>
+                      </td>
+                      <td class="text-right mono req-precio-cell" style="font-weight: 700;">
+                        <span th:if="${precioReferencialPorDetalle.containsKey(det.idDetSolicitud)}"
+                              th:text="${'S/ ' + #numbers.formatDecimal(precioReferencialPorDetalle[det.idDetSolicitud], 1, 2)}">S/ 0.00</span>
+                        <span th:unless="${precioReferencialPorDetalle.containsKey(det.idDetSolicitud)}" style="color: var(--fl-text-muted);">Por cotizar</span>
+                      </td>
+                    </tr>
+                    <tr th:if="${habituales == null or #lists.isEmpty(habituales)}">
+                      <td colspan="5" class="empty-state">No hay repuestos catalogados en este requerimiento.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- SUBSECCIÓN B: NUEVOS COMPONENTES POR COTIZAR -->
+            <div>
+              <h3 style="font-size: 0.92rem; margin-bottom: 10px; color: var(--fl-warning-text);">
+                2. Nuevos Componentes por Cotizar (<span class="mono" th:text="${nuevos != null ? #lists.size(nuevos) : 0}">0</span>)
+              </h3>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Tipo</th>
+                      <th>Especificación Técnica Solicitada por Taller</th>
+                      <th class="text-right">Cant. Requerida</th>
+                      <th>Proveedor Sugerido para Cotización</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr th:each="detN : ${nuevos}" class="req-detalle-row" th:data-det-id="${detN.idDetSolicitud}">
+                      <td><span class="badge badge-warning">NO CATALOGADO</span></td>
+                      <td th:text="${detN.especificacionTecnicaNuevo}">Especificación pieza nueva</td>
+                      <td class="text-right">
+                        <input type="number"
+                               min="1"
+                               class="form-control mono req-cant-input"
+                               style="width: 90px; margin-left: auto; text-align: right;"
+                               th:value="${detN.cantidadRequerida}"
+                               th:disabled="${!esBorrador}" />
+                      </td>
+                      <td>
+                        <select class="form-select req-prov-select"
+                                data-create-provider="true"
+                                data-placeholder="Buscar o crear proveedor..."
+                                th:disabled="${!esBorrador}">
+                          <option value="">-- Por cotizar en compras --</option>
+                          <option th:each="prov : ${proveedoresActivos}"
+                                  th:value="${prov.idProveedor}"
+                                  th:selected="${detN.proveedorSugerido != null and detN.proveedorSugerido.idProveedor == prov.idProveedor}"
+                                  th:text="${prov.razonSocial + ' (RUC ' + prov.ruc + ')'}">
+                            Proveedor
+                          </option>
+                        </select>
+                      </td>
+                    </tr>
+                    <tr th:if="${nuevos == null or #lists.isEmpty(nuevos)}">
+                      <td colspan="4" class="empty-state">No hay componentes nuevos sin catalogar en este requerimiento.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <div th:if="${#lists.isEmpty(solicitudes)}" class="card">
+          <div class="empty-state">
+            No existen requerimientos de compra generados. Se crearán automáticamente al derivar faltantes desde la Bandeja de Pedidos.
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Modal de alta rápida de proveedor desde comboboxes -->
+<th:block th:replace="~{modales/modal-proveedor :: modalProveedor}"></th:block>
+
+<script>
+  function actualizarPrecioReferencialFila(selectEl) {
+    var row = selectEl.closest('tr');
+    if (!row) return;
+    var cell = row.querySelector('.req-precio-cell');
+    if (!cell) return;
+    var opt = selectEl.options[selectEl.selectedIndex];
+    var precio = opt ? opt.getAttribute('data-precio') : '';
+    if (precio) {
+      cell.innerHTML = 'S/ ' + Number(precio).toFixed(2);
+    } else {
+      cell.innerHTML = '<span style="color: var(--fl-text-muted);">Por cotizar</span>';
+    }
+  }
+
+  function guardarBorradorRequerimientoAjax(btn, emitirLuego) {
+    var idSol = btn.getAttribute('data-id');
+    var apiUrl = btn.getAttribute('data-api-url');
+    var card = document.getElementById('req-card-' + idSol);
+    var msgBox = document.getElementById('req-ajax-msg');
+    if (!card || !apiUrl) return;
+
+    var obsInput = card.querySelector('.req-obs-input');
+    var rows = card.querySelectorAll('.req-detalle-row');
+    var detalles = [];
+
+    rows.forEach(function (row) {
+      var idDet = Number(row.getAttribute('data-det-id'));
+      var cantInput = row.querySelector('.req-cant-input');
+      var provSelect = row.querySelector('.req-prov-select');
+      detalles.push({
+        idDetSolicitud: idDet,
+        cantidadRequerida: Number(cantInput ? cantInput.value : 1),
+        idProveedorSugerido: provSelect && provSelect.value ? Number(provSelect.value) : null
+      });
+    });
+
+    var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    var token = document.querySelector('meta[name="_csrf"]');
+    var headerName = document.querySelector('meta[name="_csrf_header"]');
+    if (token && headerName) {
+      headers[headerName.getAttribute('content')] = token.getAttribute('content');
+    }
+
+    btn.disabled = true;
+    fetch(apiUrl, {
+      method: 'PUT',
+      headers: headers,
+      body: JSON.stringify({
+        observacionesTaller: obsInput ? obsInput.value.trim() : '',
+        detalles: detalles
+      })
+    })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.ok) throw new Error(res.data.error || 'No se pudo actualizar el borrador.');
+        if (emitirLuego) {
+          var formEmitir = document.getElementById('form-emitir-' + idSol);
+          if (formEmitir) {
+            formEmitir.submit();
+            return;
+          }
+        }
+        if (msgBox) {
+          msgBox.className = 'alert alert-success';
+          msgBox.textContent = 'Borrador ' + res.data.codigoRequerimiento + ' guardado correctamente.';
+          msgBox.style.display = 'flex';
+        }
+      })
+      .catch(function (err) {
+        if (msgBox) {
+          msgBox.className = 'alert alert-danger';
+          msgBox.textContent = err.message;
+          msgBox.style.display = 'flex';
+        }
+      })
+      .finally(function () {
+        btn.disabled = false;
+      });
+  }
+</script>
+
+</body>
+</html>

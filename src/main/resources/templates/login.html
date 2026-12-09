@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Iniciar Sesión — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="auth-page">
+  <!-- Columna Visual Corporativa -->
+  <section class="auth-hero" aria-label="Información institucional">
+    <div>
+      <div class="auth-brand">FLUITRONIC S.A.C.</div>
+      <div class="auth-brand-sub">Ingeniería Oleohidráulica &middot; Lima, Perú</div>
+    </div>
+
+    <div class="auth-hero-copy">
+      <h1>Sistema de Gestión y Control de Inventarios de Repuestos</h1>
+      <p>
+        Control integral de válvulas proporcionales, mangueras de alta presión, filtros hidráulicos
+        y herramientas calibradas desde la recepción en almacén hasta el despacho por Orden de Trabajo
+        y la auditoría de Kardex.
+      </p>
+      <div class="auth-hero-meta">
+        <span>Acceso segmentado por rol</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>Alertas en tiempo real</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>Kardex auditable</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Columna Formulario de Acceso -->
+  <main class="auth-main">
+    <div class="auth-card-container">
+      <div>
+        <h2 class="page-title">Iniciar sesión</h2>
+        <p class="page-subtitle">
+          Ingresa tus credenciales corporativas. El sistema te dirigirá automáticamente al módulo de tu perfil.
+        </p>
+      </div>
+
+      <div class="auth-card">
+        <!-- Alertas de estado / Spring Security -->
+        <div th:if="${error}" class="alert alert-danger" role="alert">
+          <span th:text="${error}">Credenciales inválidas.</span>
+        </div>
+
+        <div th:if="${mensaje}" class="alert alert-success" role="status">
+          <span th:text="${mensaje}">Operación completada.</span>
+        </div>
+
+        <div th:if="${rutaRetorno}" class="alert alert-warning" role="status">
+          <span>Regresa a tu módulo autorizado: <a th:href="@{/}">Ir al inicio</a></span>
+        </div>
+
+        <form th:action="@{/login}" method="post" autocomplete="on" class="taller-grid">
+          <div class="form-group">
+            <label for="correo" class="form-label">
+              Correo electrónico corporativo <span class="required">*</span>
+            </label>
+            <input id="correo"
+                   name="correo"
+                   type="email"
+                   class="form-control"
+                   placeholder="usuario@fluitronic.pe"
+                   required
+                   autofocus />
+          </div>
+
+          <div class="form-group">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <label for="password" class="form-label">
+                Contraseña <span class="required">*</span>
+              </label>
+              <a th:href="@{/recuperar-password}" style="font-size: 0.78rem; font-weight: 600;">
+                ¿Olvidaste tu contraseña?
+              </a>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <input id="password"
+                     name="password"
+                     type="password"
+                     class="form-control"
+                     placeholder="Ingresa tu contraseña"
+                     required />
+              <button type="button"
+                      id="btn-toggle-pass"
+                      class="btn btn-secondary btn-sm"
+                      onclick="toggleLoginPassword()">
+                Mostrar
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">
+            Ingresar al sistema
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <footer class="auth-footer">
+      <span>Fluitronic S.A.C. &middot; RUC 20519843210</span>
+      <span>Control de Inventarios Oleohidráulicos</span>
+    </footer>
+  </main>
+</div>
+
+<script>
+  function toggleLoginPassword() {
+    var input = document.getElementById('password');
+    var btn = document.getElementById('btn-toggle-pass');
+    if (!input || !btn) return;
+    var isPassword = input.type === 'password';
+    input.type = isPassword ? 'text' : 'password';
+    btn.textContent = isPassword ? 'Ocultar' : 'Mostrar';
+  }
+</script>
+
+</body>
+</html>

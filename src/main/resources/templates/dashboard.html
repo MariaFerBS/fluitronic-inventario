@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard KPI — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('dashboard')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Inicio', 'Dashboard KPI Operativo')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Dashboard KPI de Almacén y Compras</h1>
+          <p class="page-subtitle">
+            Resumen ejecutivo en tiempo real de existencias críticas, pedidos de taller, requerimientos de compra y herramientas prestadas en OTs activas.
+          </p>
+        </div>
+        <div class="page-actions" sec:authorize="hasRole('JEFE_ALMACEN')">
+          <a th:href="@{/almacen/recepcion}" class="btn btn-primary">Recepcionar Mercadería</a>
+          <a th:href="@{/almacen/bandeja}" class="btn btn-navy">Bandeja de Despacho</a>
+          <a th:href="@{/compras/requerimientos}" class="btn btn-secondary">Requerimientos de Compra</a>
+          <button type="button" class="btn btn-warning" onclick="abrirModalDevolucionHerramienta()">
+            Devolver Herramienta
+          </button>
+        </div>
+        <div class="page-actions" sec:authorize="hasRole('ADMINISTRADOR')">
+          <a th:href="@{/compras/requerimientos}" class="btn btn-primary">Gestionar Compras</a>
+          <a th:href="@{/admin/usuarios}" class="btn btn-navy">Usuarios y Roles</a>
+          <a th:href="@{/almacen/kardex}" class="btn btn-secondary">Auditoría Kardex</a>
+        </div>
+      </div>
+
+      <div th:if="${error}" class="alert alert-danger" role="alert"><span th:text="${error}"></span></div>
+      <div th:if="${mensaje}" class="alert alert-success" role="status"><span th:text="${mensaje}"></span></div>
+
+      <!-- 4 TARJETAS KPI PRINCIPALES -->
+      <section class="kpi-grid" aria-label="Indicadores clave de gestión">
+        <div class="kpi-card">
+          <span class="kpi-label">Stock Crítico / Bajo Mínimo</span>
+          <span class="kpi-value kpi-danger" th:text="${#lists.size(insumosCriticos)}">0</span>
+          <span class="kpi-foot"
+                th:text="${'De ' + totalItems + ' ítems (' + totalRepuestos + ' repuestos · ' + totalHerramientas + ' herram.)'}">
+            De 0 ítems
+          </span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Pedidos de Taller Activos</span>
+          <span class="kpi-value kpi-warning" th:text="${pedidosPendientes + pedidosIncompletos}">0</span>
+          <span class="kpi-foot"
+                th:text="${pedidosPendientes + ' pendientes · ' + pedidosIncompletos + ' incompletos · ' + pedidosListos + ' listos'}">
+            0 pendientes
+          </span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Requerimientos de Compra</span>
+          <span class="kpi-value" th:text="${reqBorrador + reqEmitidas}">0</span>
+          <span class="kpi-foot"
+                th:text="${reqBorrador + ' borrador · ' + reqEmitidas + ' emitidas · ' + reqAtendidas + ' atendidas'}">
+            0 borrador
+          </span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Herramientas sin Devolver</span>
+          <span class="kpi-value"
+                th:classappend="${herramientasOtsTerminadas > 0} ? ' kpi-danger' : ' kpi-warning'"
+                th:text="${herramientasPendientesTotal}">0</span>
+          <span class="kpi-foot"
+                th:text="${herramientasOtsTerminadas > 0 ? herramientasOtsTerminadas + ' en OT con servicio terminado' : #lists.size(prestamosActivos) + ' préstamos en OTs activas'}">
+            0 préstamos activos
+          </span>
+        </div>
+      </section>
+
+      <!-- ALERTA PRIORITARIA: HERRAMIENTAS EN OTs ACTIVAS / TERMINADAS -->
+      <section class="card" aria-label="Control de devolución de herramientas por OT">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Control de Herramientas Prestadas por OT</h2>
+            <p class="card-subtitle">
+              Solo se muestran OTs despachadas con saldo pendiente de retorno. Si el servicio culminó, notifica manualmente al técnico o registra la devolución.
+            </p>
+          </div>
+          <span class="badge"
+                th:classappend="${herramientasOtsTerminadas > 0} ? ' badge-danger' : ' badge-warning'"
+                th:text="${#lists.size(prestamosActivos) + ' préstamo(s) activo(s)'}">
+            0 préstamos activos
+          </span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>OT / Estado de Servicio</th>
+                <th>Técnico Responsable</th>
+                <th>Herramienta</th>
+                <th class="text-right">Pendiente</th>
+                <th class="text-center">Acciones de Control</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="p : ${prestamosActivos}"
+                  th:classappend="${p.servicioTerminado} ? ' row-stock-critico' : ''">
+                <td>
+                  <div class="mono" style="font-weight: 700; color: var(--fl-navy);" th:text="${p.codigoOt}">OT-2026-0405</div>
+                  <span th:if="${p.servicioTerminado}" class="badge badge-danger" style="margin-top: 4px;">
+                    Servicio terminado · Retorno pendiente
+                  </span>
+                  <span th:unless="${p.servicioTerminado}" class="badge badge-warning" style="margin-top: 4px;">
+                    OT en ejecución
+                  </span>
+                </td>
+                <td style="font-weight: 600;" th:text="${p.nombreTecnico}">Jorge Quispe</td>
+                <td>
+                  <div class="mono" style="font-weight: 700; font-size: 0.78rem;" th:text="${p.codigoOem}">HERR-TORQ-200</div>
+                  <div style="font-size: 0.8rem; color: var(--fl-text-secondary);" th:text="${p.descripcionTecnica}">Torquímetro</div>
+                </td>
+                <td class="text-right mono" style="font-weight: 700; color: var(--fl-danger);"
+                    th:text="${p.cantidadPendiente + ' / ' + p.cantidadDespachada + ' ' + p.unidadMedida}">
+                  1 / 1 UND
+                </td>
+                <td class="text-center">
+                  <div style="display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: center;">
+                    <form th:action="@{/almacen/pedidos/{id}/servicio-terminado(id=${p.idPedido})}" method="post" style="display: inline;">
+                      <input type="hidden" name="terminado" th:value="${!p.servicioTerminado}" />
+                      <input type="hidden" name="origen" value="/dashboard" />
+                      <button type="submit" class="btn btn-secondary btn-sm"
+                              th:text="${p.servicioTerminado ? 'Reabrir OT' : 'Terminar OT'}">
+                        Terminar OT
+                      </button>
+                    </form>
+
+                    <form th:action="@{/almacen/herramientas/notificar-devolucion}" method="post" style="display: inline;">
+                      <input type="hidden" name="idPedido" th:value="${p.idPedido}" />
+                      <input type="hidden" name="idInsumo" th:value="${p.idInsumo}" />
+                      <input type="hidden" name="origen" value="/dashboard" />
+                      <button type="submit" class="btn btn-danger btn-sm">
+                        Notificar técnico
+                      </button>
+                    </form>
+
+                    <button type="button"
+                            sec:authorize="hasRole('JEFE_ALMACEN')"
+                            class="btn btn-warning btn-sm"
+                            th:data-ot="${p.codigoOt}"
+                            th:data-insumo="${p.idInsumo}"
+                            th:data-max="${p.cantidadPendiente}"
+                            onclick="abrirModalDevolucionConPrestamo(this)">
+                      Devolver
+                    </button>
+                  </div>
+                </td>
+              </tr>
+              <tr th:if="${#lists.isEmpty(prestamosActivos)}">
+                <td colspan="5" class="empty-state">
+                  Todas las herramientas despachadas han sido retornadas al almacén. Sin préstamos pendientes.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- GRILLA DOBLE: REQUERIMIENTOS DE COMPRA (ESTADO) + STOCK CRÍTICO -->
+      <div class="form-grid-2">
+        <section class="card" aria-label="Resumen de requerimientos de compra">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Requerimientos de Compra</h2>
+              <p class="card-subtitle">Seguimiento directo del abastecimiento para Jefatura y Administración.</p>
+            </div>
+            <a th:href="@{/compras/requerimientos}" class="btn btn-secondary btn-sm">Ir al módulo</a>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Código Req.</th>
+                  <th>Fecha</th>
+                  <th class="text-center">Ítems</th>
+                  <th class="text-center">Estado</th>
+                  <th class="text-center">PDF</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr th:each="req, st : ${solicitudesCompra}" th:if="${st.index < 6}">
+                  <td class="mono" style="font-weight: 700;" th:text="${req.codigoRequerimiento}">REQ-2026-001</td>
+                  <td class="mono" style="font-size: 0.78rem;"
+                      th:text="${#temporals.format(req.fechaEmision, 'yyyy-MM-dd')}">2026-11-29</td>
+                  <td class="text-center mono" th:text="${#lists.size(req.detalles)}">2</td>
+                  <td class="text-center">
+                    <span th:if="${req.estado.name() == 'BORRADOR'}" class="badge badge-warning">BORRADOR</span>
+                    <span th:if="${req.estado.name() == 'EMITIDA'}" class="badge badge-info">EMITIDA</span>
+                    <span th:if="${req.estado.name() == 'ATENDIDA'}" class="badge badge-success">ATENDIDA</span>
+                  </td>
+                  <td class="text-center">
+                    <a th:href="@{/compras/requerimientos/{id}/pdf(id=${req.idSolicitud})}" class="btn btn-secondary btn-sm">PDF</a>
+                  </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(solicitudesCompra)}">
+                  <td colspan="5" class="empty-state">No existen requerimientos de compra registrados.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Ítems con stock crítico">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Ítems en Stock Crítico</h2>
+              <p class="card-subtitle">Repuestos y herramientas igual o por debajo de su stock mínimo.</p>
+            </div>
+            <a sec:authorize="hasRole('JEFE_ALMACEN')" th:href="@{/almacen/recepcion}" class="btn btn-secondary btn-sm">Reponer</a>
+            <a sec:authorize="hasRole('ADMINISTRADOR')" th:href="@{/compras/requerimientos}" class="btn btn-secondary btn-sm">Ver compras</a>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Código OEM</th>
+                  <th>Descripción</th>
+                  <th>Anaquel</th>
+                  <th class="text-right">Stock / Mín.</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr th:each="it, st : ${insumosCriticos}" th:if="${st.index < 6}" class="row-stock-critico">
+                  <td class="mono" style="font-weight: 700;" th:text="${it.codigoOem}">OEM</td>
+                  <td style="font-size: 0.8rem;" th:text="${it.descripcionTecnica}">Descripción</td>
+                  <td class="mono" th:text="${it.ubicacionAnaquel}">A-01</td>
+                  <td class="text-right mono" style="color: var(--fl-danger); font-weight: 700;"
+                      th:text="${it.stockActual + ' / ' + it.stockMinimo}">0 / 2</td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(insumosCriticos)}">
+                  <td colspan="4" class="empty-state">Todo el catálogo se encuentra por encima del stock mínimo.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- ÚLTIMOS MOVIMIENTOS DE KARDEX -->
+      <section class="card" aria-label="Últimos movimientos de Kardex">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Actividad Reciente en Kardex</h2>
+            <p class="card-subtitle">Últimos 10 asientos inmutables registrados en almacén.</p>
+          </div>
+          <a th:href="@{/almacen/kardex}" class="btn btn-secondary btn-sm">Ver Kardex completo</a>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Tipo</th>
+                <th>Código OEM</th>
+                <th class="text-right">Cantidad</th>
+                <th class="text-right">Saldo</th>
+                <th>Documento / Proveedor</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="mov : ${ultimosMovimientos}">
+                <td class="mono" style="font-size: 0.78rem; color: var(--fl-text-muted);"
+                    th:text="${#temporals.format(mov.fechaHora, 'yyyy-MM-dd HH:mm')}">2026-11-29 10:00</td>
+                <td>
+                  <span class="badge"
+                        th:classappend="${mov.tipoMovimiento.name() == 'ENTRADA' ? ' badge-success' : (mov.tipoMovimiento.name() == 'SALIDA' ? ' badge-danger' : ' badge-warning')}"
+                        th:text="${mov.tipoMovimiento.name()}">ENTRADA</span>
+                </td>
+                <td class="mono" style="font-weight: 600;" th:text="${mov.insumo.codigoOem}">OEM</td>
+                <td class="text-right mono" style="font-weight: 700;" th:text="${mov.cantidad}">5</td>
+                <td class="text-right mono" th:text="${mov.stockSaldo}">12</td>
+                <td style="font-size: 0.8rem;">
+                  <span class="mono" th:text="${mov.documentoReferencia}">GR-001</span>
+                  <span th:if="${mov.proveedor != null}" style="color: var(--fl-text-muted);"
+                        th:text="${' · ' + mov.proveedor.razonSocial}"></span>
+                </td>
+              </tr>
+              <tr th:if="${#lists.isEmpty(ultimosMovimientos)}">
+                <td colspan="6" class="empty-state">Aún no existen movimientos registrados en el Kardex.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal Devolución de Herramientas vinculado a OTs activas (solo Jefe de Almacén) -->
+<th:block sec:authorize="hasRole('JEFE_ALMACEN')"
+          th:replace="~{modales/modal-devolucion-herramienta :: modalDevolucionHerramienta('/dashboard')}"></th:block>
+
+</body>
+</html>

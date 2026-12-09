@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="modalAjusteKardex">
+  <div id="modal-ajuste-kardex"
+       class="modal-overlay"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="modal-ajuste-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-ajuste-title" class="modal-title">Registrar Ajuste Auditado de Stock</h3>
+          <p class="modal-subtitle">Toda corrección exige justificación obligatoria y queda trazada con usuario y fecha.</p>
+        </div>
+        <button type="button" class="modal-close" onclick="cerrarModalAjusteKardex()" aria-label="Cerrar modal">
+          &times;
+        </button>
+      </div>
+
+      <form th:action="@{/almacen/kardex/ajuste}" method="post" onsubmit="return validarAjusteKardex()">
+        <div class="modal-body">
+          <div id="ajuste-error" class="alert alert-danger" style="display: none;"></div>
+
+          <div class="form-group">
+            <label for="aj-insumo" class="form-label">Repuesto o Herramienta <span class="required">*</span></label>
+            <select id="aj-insumo" name="idInsumo" class="form-select" required>
+              <option value="">-- Seleccionar ítem --</option>
+              <option th:each="item : ${insumosCatalogo}"
+                      th:value="${item.idInsumo}"
+                      th:data-stock="${item.stockActual}"
+                      th:text="${item.codigoOem + ' — ' + item.descripcionTecnica + ' (Stock actual: ' + item.stockActual + ' ' + item.unidadMedida + ')'}">
+                OEM — Descripción
+              </option>
+            </select>
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label for="aj-tipo" class="form-label">Tipo de Ajuste <span class="required">*</span></label>
+              <select id="aj-tipo" name="tipoAjuste" class="form-select" required>
+                <option value="AJUSTE_POSITIVO">AJUSTE_POSITIVO (+)</option>
+                <option value="AJUSTE_NEGATIVO">AJUSTE_NEGATIVO (-)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="aj-cantidad" class="form-label">Cantidad <span class="required">*</span></label>
+              <input id="aj-cantidad" name="cantidad" type="number" min="1" value="1"
+                     class="form-control mono" required />
+            </div>
+
+            <div class="form-group">
+              <label for="aj-doc" class="form-label">Documento / Acta</label>
+              <input id="aj-doc" name="documentoReferencia" type="text" class="form-control mono"
+                     placeholder="ACTA-INV-2026-01" maxlength="80" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="aj-motivo" class="form-label">
+              Motivo y Justificación Obligatoria <span class="required">*</span>
+            </label>
+            <textarea id="aj-motivo"
+                      name="motivoJustificacion"
+                      class="form-textarea"
+                      minlength="8"
+                      maxlength="255"
+                      placeholder="Detalla el sustento técnico o de inventario cíclico (merma, rotura, sobrante verificado en conteo físico)."
+                      required></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="cerrarModalAjusteKardex()">Cancelar</button>
+          <button type="submit" class="btn btn-warning">Asentar Ajuste en Kardex</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var overlay = document.getElementById('modal-ajuste-kardex');
+      if (!overlay) return;
+
+      window.abrirModalAjusteKardex = function () {
+        var err = document.getElementById('ajuste-error');
+        if (err) err.style.display = 'none';
+        overlay.classList.add('open');
+      };
+
+      window.cerrarModalAjusteKardex = function () {
+        overlay.classList.remove('open');
+      };
+
+      window.validarAjusteKardex = function () {
+        var select = document.getElementById('aj-insumo');
+        var tipo = document.getElementById('aj-tipo').value;
+        var cant = Number(document.getElementById('aj-cantidad').value || '0');
+        var motivo = (document.getElementById('aj-motivo').value || '').trim();
+        var err = document.getElementById('ajuste-error');
+
+        if (motivo.length < 8) {
+          err.textContent = 'Debe redactar una justificación auditable de al menos 8 caracteres.';
+          err.style.display = 'flex';
+          return false;
+        }
+
+        if (tipo === 'AJUSTE_NEGATIVO' && select && select.selectedIndex > 0) {
+          var stockActual = Number(select.options[select.selectedIndex].getAttribute('data-stock') || '0');
+          if (cant > stockActual) {
+            err.textContent = 'El ajuste negativo (' + cant + ') supera el stock actual disponible (' + stockActual + ').';
+            err.style.display = 'flex';
+            return false;
+          }
+        }
+
+        err.style.display = 'none';
+        return true;
+      };
+
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay) window.cerrarModalAjusteKardex();
+      });
+
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && overlay.classList.contains('open')) {
+          window.cerrarModalAjusteKardex();
+        }
+      });
+    })();
+  </script>
+</th:block>
+
+</body>
+</html>

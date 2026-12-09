@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="_csrf" th:content="${_csrf.token}" />
+  <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+  <title>Mis Pedidos de Taller (OT) — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('pedidos-taller')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Taller OT', 'Mis Pedidos de Materiales')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Pedidos de Materiales para Taller</h1>
+          <p class="page-subtitle">
+            Solicita repuestos oleohidráulicos, herramientas calibradas o piezas nuevas vinculadas a tu Orden de Trabajo.
+          </p>
+        </div>
+        <div class="page-actions">
+          <a th:href="@{/catalogo}" class="btn btn-secondary">Consultar catálogo completo</a>
+        </div>
+      </div>
+
+      <!-- Guía rápida en 3 pasos -->
+      <div class="quick-guide-bar" role="note">
+        <span class="quick-guide-step"><strong>1.</strong> Indica tu código OT y agrega repuestos o herramientas</span>
+        <span class="quick-guide-sep" aria-hidden="true">→</span>
+        <span class="quick-guide-step"><strong>2.</strong> Recibirás alerta en vivo cuando tu OT esté <strong>LISTO</strong> en almacén</span>
+        <span class="quick-guide-sep" aria-hidden="true">→</span>
+        <span class="quick-guide-step"><strong>3.</strong> Al terminar el trabajo, pulsa <strong>Finalizar servicio (Cerrar OT)</strong></span>
+      </div>
+
+      <!-- Banner destacado de OTs LISTAS para recoger en almacén -->
+      <div id="banner-ots-listas"
+           class="ot-ready-banner"
+           th:style="${pedidosListosTecnico != null and !#lists.isEmpty(pedidosListosTecnico) ? '' : 'display:none;'}">
+        <div class="ot-ready-banner-body">
+          <div class="ot-ready-banner-title">
+            Tienes Orden(es) de Trabajo LISTAS para recoger en ventanilla de Almacén
+          </div>
+          <div id="banner-ots-listas-detalle" class="ot-ready-banner-meta">
+            <span>OTs listas: </span>
+            <strong class="mono" th:each="pListo, st : ${pedidosListosTecnico}"
+                    th:text="${pListo.codigoOt + (!st.last ? ', ' : '')}">OT-2026-0412</strong>
+            <span> — Acércate a Almacén para confirmar el retiro físico.</span>
+          </div>
+        </div>
+        <button type="button"
+                class="btn btn-success btn-sm"
+                onclick="var b=document.getElementById('banner-ots-listas'); if(b) b.style.display='none'; if(window.FluitronicWS) window.FluitronicWS.marcarLeidas();">
+          Entendido
+        </button>
+      </div>
+
+      <!-- Mensajes Flash del servidor + dinámicos del formulario AJAX -->
+      <div th:if="${mensaje}" class="alert alert-success" role="status"><span th:text="${mensaje}"></span></div>
+      <div th:if="${advertencia}" class="alert alert-warning" role="status"><span th:text="${advertencia}"></span></div>
+      <div th:if="${error}" class="alert alert-danger" role="alert"><span th:text="${error}"></span></div>
+      <div id="pedido-alerta-ok" class="alert alert-success" style="display: none;" role="status"></div>
+      <div id="pedido-alerta-error" class="alert alert-danger" style="display: none;" role="alert"></div>
+
+      <!-- ==================== SECCIÓN 1: FORMULARIO NUEVO PEDIDO OT ==================== -->
+      <section class="card" aria-label="Crear nuevo pedido de materiales">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Nuevo Pedido vinculado a Orden de Trabajo</h2>
+            <p class="card-subtitle">
+              Agrega uno o más ítems del catálogo o registra una pieza nueva no catalogada para cotización.
+            </p>
+          </div>
+          <button type="button"
+                  class="btn btn-warning btn-sm"
+                  onclick="abrirModalProductoNuevo()">
+            + Solicitar Pieza Nueva / No Catalogada
+          </button>
+        </div>
+
+        <div class="card-body taller-grid">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="input-codigo-ot" class="form-label">
+                Código de Orden de Trabajo (OT) <span class="required">*</span>
+              </label>
+              <input id="input-codigo-ot"
+                     type="text"
+                     class="form-control mono"
+                     placeholder="Ej. OT-2026-0425"
+                     maxlength="30"
+                     required />
+              <span class="form-hint">Se normalizará automáticamente en mayúsculas.</span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-observaciones-ot" class="form-label">
+                Observaciones técnicas / Equipo intervenido
+              </label>
+              <input id="input-observaciones-ot"
+                     type="text"
+                     class="form-control"
+                     placeholder="Ej. Mantenimiento bomba hidráulica excavadora CAT 320D"
+                     maxlength="400" />
+            </div>
+          </div>
+
+          <!-- Selector de ítems del catálogo -->
+          <div class="item-picker-bar">
+            <div class="form-group">
+              <label for="buscar-insumo-select" class="form-label">Filtrar catálogo</label>
+              <input id="buscar-insumo-select"
+                     type="search"
+                     class="form-control"
+                     placeholder="OEM, marca o descripción..." />
+            </div>
+
+            <div class="form-group">
+              <label for="select-insumo-catalogo" class="form-label">Repuesto o herramienta del catálogo</label>
+              <select id="select-insumo-catalogo" class="form-select">
+                <option value="">-- Seleccione un ítem del catálogo --</option>
+                <option th:each="item : ${catalogoInsumos}"
+                        th:value="${item.idInsumo}"
+                        th:data-oem="${item.codigoOem}"
+                        th:data-desc="${item.descripcionTecnica}"
+                        th:data-marca="${item.marca}"
+                        th:data-tipo="${item.tipoItem.name()}"
+                        th:data-unidad="${item.unidadMedida}"
+                        th:data-stock="${item.stockActual}"
+                        th:data-anaquel="${item.ubicacionAnaquel}"
+                        th:text="${item.codigoOem + ' — ' + item.descripcionTecnica + ' (' + item.marca + ' | Stock: ' + item.stockActual + ' ' + item.unidadMedida + ')'}">
+                  REX-4WE6D — Válvula direccional
+                </option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="input-cantidad-item" class="form-label">Cantidad</label>
+              <input id="input-cantidad-item"
+                     type="number"
+                     min="1"
+                     value="1"
+                     class="form-control mono" />
+            </div>
+
+            <button type="button"
+                    class="btn btn-primary"
+                    onclick="agregarItemCatalogoAlPedido()">
+              Agregar ítem
+            </button>
+          </div>
+
+          <!-- Tabla temporal de ítems agregados -->
+          <div class="table-responsive">
+            <table class="data-table" id="tabla-items-temporales">
+              <thead>
+                <tr>
+                  <th>Código OEM / Origen</th>
+                  <th>Tipo</th>
+                  <th>Descripción / Especificación</th>
+                  <th class="text-right">Stock Almacén</th>
+                  <th class="text-right">Cantidad Solicitada</th>
+                  <th class="text-center">Quitar</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-items-temporales">
+                <tr id="fila-temp-vacia">
+                  <td colspan="6" class="empty-state">
+                    Aún no has agregado repuestos ni herramientas a esta Orden de Trabajo.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="action-row">
+            <span class="form-hint">
+              Ítems en la solicitud actual: <strong id="lbl-total-items-temp" class="mono">0</strong>
+            </span>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-secondary" onclick="limpiarPedidoTemporal()">
+                Limpiar borrador
+              </button>
+              <button type="button"
+                      id="btn-enviar-pedido-ot"
+                      class="btn btn-navy"
+                      th:data-endpoint="@{/taller/pedidos/crear}"
+                      onclick="enviarPedidoTaller()">
+                Enviar Pedido a Almacén
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SECCIÓN 2: HISTORIAL EN VIVO DE MIS OTs ==================== -->
+      <section class="card" aria-label="Listado de mis pedidos emitidos">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Mis Pedidos Emitidos (Estado en Vivo)</h2>
+            <p class="card-subtitle">
+              Cuando Almacén despache tu OT o reciba stock faltante, el estado se actualizará en tiempo real.
+            </p>
+          </div>
+          <span class="badge badge-info mono" th:text="${#lists.size(misPedidos) + ' OTs'}">0 OTs</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table" id="tabla-mis-pedidos">
+            <thead>
+              <tr>
+                <th>Orden de Trabajo</th>
+                <th>Fecha Solicitud</th>
+                <th>Detalle de Materiales</th>
+                <th>Observaciones</th>
+                <th class="text-center">Estado / Cierre OT</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="ped : ${misPedidos}"
+                  th:data-ot="${ped.codigoOt}"
+                  th:with="pendientes=${prestamosPorPedido != null ? prestamosPorPedido[ped.idPedido] : null}">
+                <td class="mono" style="font-weight: 700; color: var(--fl-navy);" th:text="${ped.codigoOt}">
+                  OT-2026-0418
+                </td>
+                <td class="mono" style="font-size: 0.78rem; color: var(--fl-text-muted);"
+                    th:text="${#temporals.format(ped.fechaSolicitud, 'yyyy-MM-dd HH:mm')}">
+                  2026-11-29 08:30
+                </td>
+                <td>
+                  <ul style="list-style: none; display: flex; flex-direction: column; gap: 4px;">
+                    <li th:each="det : ${ped.detalles}" style="font-size: 0.8rem;">
+                      <span th:if="${det.esProductoNuevo}" class="badge badge-warning">Pieza Nueva</span>
+                      <span th:unless="${det.esProductoNuevo}" class="mono" style="font-weight: 600;"
+                            th:text="${det.insumo != null ? det.insumo.codigoOem : 'N/A'}">OEM</span>
+                      <span>
+                        &middot;
+                        <th:block th:text="${det.esProductoNuevo ? det.datosReferencialesNuevo : (det.insumo != null ? det.insumo.descripcionTecnica : 'Sin descripción')}"></th:block>
+                      </span>
+                      <strong class="mono" th:text="${' (x' + det.cantidadSolicitada + ')'}"> (x1)</strong>
+                    </li>
+                  </ul>
+                  <div th:if="${pendientes != null and !#lists.isEmpty(pendientes)}"
+                       class="alert alert-warning"
+                       style="margin-top: 8px; padding: 8px 10px; font-size: 0.76rem; flex-direction: column; gap: 3px;">
+                    <strong>Herramientas pendientes de devolver a Almacén:</strong>
+                    <span th:each="hp : ${pendientes}" class="mono"
+                          th:text="${hp.codigoOem + ' — ' + hp.descripcionTecnica + ' (x' + hp.cantidadPendiente + ' pend.)'}">
+                      HERR
+                    </span>
+                  </div>
+                </td>
+                <td style="font-size: 0.8rem; color: var(--fl-text-secondary);"
+                    th:text="${ped.observaciones != null and !ped.observaciones.isBlank() ? ped.observaciones : '—'}">
+                  —
+                </td>
+                <td class="text-center" data-col-estado="true">
+                  <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
+                    <span th:if="${ped.estadoPedido.name() == 'LISTO'}" class="badge badge-success">LISTO</span>
+                    <span th:if="${ped.estadoPedido.name() == 'PENDIENTE'}" class="badge badge-warning">PENDIENTE</span>
+                    <span th:if="${ped.estadoPedido.name() == 'INCOMPLETO'}" class="badge badge-danger">INCOMPLETO</span>
+                    <span th:if="${ped.estadoPedido.name() == 'DESPACHADO'}" class="badge badge-info">DESPACHADO</span>
+
+                    <th:block th:if="${ped.estadoPedido.name() == 'DESPACHADO'}">
+                      <span th:if="${ped.servicioTerminado}" class="badge badge-success">Servicio terminado</span>
+                      <form th:unless="${ped.servicioTerminado}"
+                            th:action="@{/taller/pedidos/{id}/finalizar-servicio(id=${ped.idPedido})}"
+                            method="post"
+                            style="margin-top: 2px;">
+                        <button type="submit" class="btn btn-success btn-sm">
+                          Finalizar servicio (Cerrar OT)
+                        </button>
+                      </form>
+                    </th:block>
+                  </div>
+                </td>
+              </tr>
+              <tr th:if="${#lists.isEmpty(misPedidos)}">
+                <td colspan="5" class="empty-state">
+                  Todavía no has emitido pedidos de materiales. Usa el formulario superior para registrar tu primera OT.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal Solicitar Pieza Nueva / No Catalogada -->
+<th:block th:replace="~{modales/modal-producto-nuevo :: modalProductoNuevo}"></th:block>
+
+<script>
+  (function () {
+    var itemsTemporales = [];
+
+    var buscarInput = document.getElementById('buscar-insumo-select');
+    var selectInsumo = document.getElementById('select-insumo-catalogo');
+    var cantidadInput = document.getElementById('input-cantidad-item');
+    var tbodyTemp = document.getElementById('tbody-items-temporales');
+    var lblTotal = document.getElementById('lbl-total-items-temp');
+    var alertaOk = document.getElementById('pedido-alerta-ok');
+    var alertaErr = document.getElementById('pedido-alerta-error');
+
+    // Respaldo de todas las opciones originales para filtrado rápido
+    var opcionesOriginales = [];
+    if (selectInsumo) {
+      Array.prototype.slice.call(selectInsumo.options).forEach(function (opt) {
+        if (opt.value) {
+          opcionesOriginales.push({
+            value: opt.value,
+            text: opt.textContent,
+            oem: opt.getAttribute('data-oem') || '',
+            desc: opt.getAttribute('data-desc') || '',
+            marca: opt.getAttribute('data-marca') || '',
+            tipo: opt.getAttribute('data-tipo') || 'REPUESTO',
+            unidad: opt.getAttribute('data-unidad') || 'UND',
+            stock: Number(opt.getAttribute('data-stock') || '0'),
+            anaquel: opt.getAttribute('data-anaquel') || '—'
+          });
+        }
+      });
+    }
+
+    if (buscarInput && selectInsumo) {
+      buscarInput.addEventListener('input', function () {
+        var term = buscarInput.value.trim().toLowerCase();
+        selectInsumo.innerHTML = '<option value="">-- Seleccione un ítem del catálogo --</option>';
+        opcionesOriginales.forEach(function (item) {
+          var texto = (item.oem + ' ' + item.desc + ' ' + item.marca + ' ' + item.anaquel).toLowerCase();
+          if (!term || texto.indexOf(term) !== -1) {
+            var opt = document.createElement('option');
+            opt.value = item.value;
+            opt.textContent = item.text;
+            opt.setAttribute('data-oem', item.oem);
+            opt.setAttribute('data-desc', item.desc);
+            opt.setAttribute('data-marca', item.marca);
+            opt.setAttribute('data-tipo', item.tipo);
+            opt.setAttribute('data-unidad', item.unidad);
+            opt.setAttribute('data-stock', String(item.stock));
+            opt.setAttribute('data-anaquel', item.anaquel);
+            selectInsumo.appendChild(opt);
+          }
+        });
+      });
+    }
+
+    function esc(v) {
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function mostrarMensaje(tipo, texto) {
+      if (alertaOk) alertaOk.style.display = 'none';
+      if (alertaErr) alertaErr.style.display = 'none';
+      var target = tipo === 'ok' ? alertaOk : alertaErr;
+      if (target) {
+        target.textContent = texto;
+        target.style.display = 'flex';
+      }
+    }
+
+    function renderizarTablaTemporal() {
+      if (!tbodyTemp) return;
+      if (lblTotal) lblTotal.textContent = String(itemsTemporales.length);
+
+      if (itemsTemporales.length === 0) {
+        tbodyTemp.innerHTML =
+          '<tr id="fila-temp-vacia"><td colspan="6" class="empty-state">' +
+          'Aún no has agregado repuestos ni herramientas a esta Orden de Trabajo.' +
+          '</td></tr>';
+        return;
+      }
+
+      tbodyTemp.innerHTML = itemsTemporales.map(function (it, idx) {
+        var origenHtml = it.esProductoNuevo
+          ? '<span class="badge badge-warning">NO CATALOGADO</span>'
+          : '<span class="mono" style="font-weight:700; color:var(--fl-navy);">' + esc(it.codigoOem) + '</span>';
+
+        var tipoHtml = it.esProductoNuevo
+          ? '<span class="badge badge-neutral">POR COTIZAR</span>'
+          : '<span class="badge ' + (it.tipoItem === 'HERRAMIENTA' ? 'badge-warning' : 'badge-info') + '">' + esc(it.tipoItem) + '</span>';
+
+        var stockHtml = it.esProductoNuevo
+          ? '<span class="badge badge-danger">Requiere compra</span>'
+          : '<span class="mono" style="color:' + (it.cantidadSolicitada > it.stockActual ? 'var(--fl-danger)' : 'var(--fl-success)') + '; font-weight:600;">' +
+            esc(it.stockActual) + ' ' + esc(it.unidadMedida) + '</span>';
+
+        return (
+          '<tr>' +
+            '<td>' + origenHtml + '</td>' +
+            '<td>' + tipoHtml + '</td>' +
+            '<td>' +
+              '<div>' + esc(it.esProductoNuevo ? it.datosReferencialesNuevo : it.descripcion) + '</div>' +
+              (!it.esProductoNuevo ? '<div style="font-size:0.74rem; color:var(--fl-text-muted);">' + esc(it.marca) + ' · Anaquel ' + esc(it.ubicacionAnaquel) + '</div>' : '') +
+            '</td>' +
+            '<td class="text-right">' + stockHtml + '</td>' +
+            '<td class="text-right">' +
+              '<input type="number" min="1" value="' + it.cantidadSolicitada + '" ' +
+              'class="form-control mono" style="width:88px; margin-left:auto; text-align:right;" ' +
+              'onchange="actualizarCantidadItemTemporal(' + idx + ', this.value)" />' +
+            '</td>' +
+            '<td class="text-center">' +
+              '<button type="button" class="btn btn-outline-danger btn-sm" onclick="eliminarItemTemporal(' + idx + ')">Quitar</button>' +
+            '</td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
+
+    window.agregarItemCatalogoAlPedido = function () {
+      if (!selectInsumo || !selectInsumo.value) {
+        mostrarMensaje('error', 'Seleccione un repuesto o herramienta del catálogo antes de agregar.');
+        return;
+      }
+      var opt = selectInsumo.options[selectInsumo.selectedIndex];
+      var idInsumo = Number(selectInsumo.value);
+      var cantidad = Number(cantidadInput ? cantidadInput.value : 1);
+      if (!cantidad || cantidad <= 0) {
+        mostrarMensaje('error', 'La cantidad solicitada debe ser mayor a cero.');
+        return;
+      }
+
+      var existente = itemsTemporales.find(function (x) {
+        return !x.esProductoNuevo && x.idInsumo === idInsumo;
+      });
+      if (existente) {
+        existente.cantidadSolicitada += cantidad;
+      } else {
+        itemsTemporales.push({
+          idInsumo: idInsumo,
+          codigoOem: opt.getAttribute('data-oem') || '',
+          descripcion: opt.getAttribute('data-desc') || '',
+          marca: opt.getAttribute('data-marca') || '',
+          tipoItem: opt.getAttribute('data-tipo') || 'REPUESTO',
+          unidadMedida: opt.getAttribute('data-unidad') || 'UND',
+          stockActual: Number(opt.getAttribute('data-stock') || '0'),
+          ubicacionAnaquel: opt.getAttribute('data-anaquel') || '—',
+          cantidadSolicitada: cantidad,
+          esProductoNuevo: false,
+          datosReferencialesNuevo: null
+        });
+      }
+
+      if (alertaErr) alertaErr.style.display = 'none';
+      selectInsumo.value = '';
+      if (cantidadInput) cantidadInput.value = '1';
+      renderizarTablaTemporal();
+    };
+
+    window.agregarProductoNuevoAlPedido = function (datosReferenciales, cantidad) {
+      itemsTemporales.push({
+        idInsumo: null,
+        codigoOem: 'NUEVO',
+        descripcion: datosReferenciales,
+        marca: 'Por cotizar',
+        tipoItem: 'NUEVO',
+        unidadMedida: 'UND',
+        stockActual: 0,
+        ubicacionAnaquel: '—',
+        cantidadSolicitada: cantidad,
+        esProductoNuevo: true,
+        datosReferencialesNuevo: datosReferenciales
+      });
+      if (alertaErr) alertaErr.style.display = 'none';
+      renderizarTablaTemporal();
+    };
+
+    window.actualizarCantidadItemTemporal = function (idx, nuevoValor) {
+      var cant = Number(nuevoValor);
+      if (itemsTemporales[idx] && cant > 0) {
+        itemsTemporales[idx].cantidadSolicitada = cant;
+        renderizarTablaTemporal();
+      }
+    };
+
+    window.eliminarItemTemporal = function (idx) {
+      itemsTemporales.splice(idx, 1);
+      renderizarTablaTemporal();
+    };
+
+    window.limpiarPedidoTemporal = function () {
+      itemsTemporales = [];
+      renderizarTablaTemporal();
+    };
+
+    window.enviarPedidoTaller = function () {
+      var otInput = document.getElementById('input-codigo-ot');
+      var obsInput = document.getElementById('input-observaciones-ot');
+      var btnEnviar = document.getElementById('btn-enviar-pedido-ot');
+
+      var codigoOt = (otInput ? otInput.value : '').trim().toUpperCase();
+      if (!codigoOt) {
+        mostrarMensaje('error', 'Debe ingresar el Código de Orden de Trabajo (ejemplo: OT-2026-0425).');
+        if (otInput) otInput.focus();
+        return;
+      }
+      if (itemsTemporales.length === 0) {
+        mostrarMensaje('error', 'Agregue al menos un ítem del catálogo o una pieza nueva al pedido.');
+        return;
+      }
+
+      var payload = {
+        codigoOt: codigoOt,
+        observaciones: obsInput ? obsInput.value.trim() : '',
+        items: itemsTemporales.map(function (it) {
+          return {
+            idInsumo: it.idInsumo,
+            cantidadSolicitada: it.cantidadSolicitada,
+            esProductoNuevo: it.esProductoNuevo,
+            datosReferencialesNuevo: it.datosReferencialesNuevo
+          };
+        })
+      };
+
+      var csrfTokenMeta = document.querySelector('meta[name="_csrf"]');
+      var csrfHeaderMeta = document.querySelector('meta[name="_csrf_header"]');
+      var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+      if (csrfTokenMeta && csrfHeaderMeta) {
+        headers[csrfHeaderMeta.getAttribute('content')] = csrfTokenMeta.getAttribute('content');
+      }
+
+      var endpoint = (btnEnviar && btnEnviar.getAttribute('data-endpoint')) || '/taller/pedidos/crear';
+      if (btnEnviar) btnEnviar.disabled = true;
+
+      fetch(endpoint, {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify(payload)
+      })
+        .then(function (resp) {
+          return resp.json().then(function (data) {
+            return { ok: resp.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok || !result.data.ok) {
+            throw new Error(result.data.error || 'No se pudo registrar el pedido.');
+          }
+          mostrarMensaje(
+            'ok',
+            'Pedido ' + result.data.codigoOt + ' registrado correctamente con estado ' + result.data.estadoPedido + '. Actualizando listado...'
+          );
+          itemsTemporales = [];
+          renderizarTablaTemporal();
+          setTimeout(function () {
+            window.location.reload();
+          }, 900);
+        })
+        .catch(function (err) {
+          mostrarMensaje('error', err.message || 'Error al enviar el pedido a almacén.');
+          if (btnEnviar) btnEnviar.disabled = false;
+        });
+    };
+
+    // Actualización en vivo de la tabla "Mis Pedidos Emitidos" al recibir alerta WebSocket STOMP
+    window.addEventListener('fluitronic:ot-actualizada', function (ev) {
+      var detail = ev.detail || {};
+      if (!detail.codigoOt) return;
+      var row = document.querySelector('#tabla-mis-pedidos tr[data-ot="' + CSS.escape(detail.codigoOt) + '"]');
+      if (!row) return;
+
+      var estadoCell = row.querySelector('td[data-col-estado="true"]');
+      if (estadoCell) {
+        var norm = (detail.estado || '').toUpperCase();
+        var badgeClass = 'badge-info';
+        var label = detail.estado || 'ACTUALIZADO';
+        if (norm.indexOf('LISTO') !== -1) {
+          badgeClass = 'badge-success';
+          label = 'LISTO';
+        } else if (norm.indexOf('INCOMPLETO') !== -1) {
+          badgeClass = 'badge-danger';
+          label = 'INCOMPLETO';
+        } else if (norm.indexOf('DESPACHADO') !== -1) {
+          badgeClass = 'badge-info';
+          label = 'DESPACHADO';
+        } else if (norm.indexOf('PENDIENTE') !== -1) {
+          badgeClass = 'badge-warning';
+          label = 'PENDIENTE';
+        }
+        estadoCell.innerHTML = '<span class="badge ' + badgeClass + '">' + esc(label) + '</span>';
+      }
+
+      row.classList.remove('row-highlight-live');
+      void row.offsetWidth;
+      row.classList.add('row-highlight-live');
+
+      // Mostrar banner verde si Almacén acaba de marcar la OT como LISTO
+      if ((detail.estado || '').toUpperCase().indexOf('LISTO') !== -1) {
+        var banner = document.getElementById('banner-ots-listas');
+        var detEl = document.getElementById('banner-ots-listas-detalle');
+        if (banner && detEl) {
+          detEl.innerHTML = '<span>OT lista ahora mismo: </span><strong class="mono">'
+            + esc(detail.codigoOt) + '</strong><span> — ' + esc(detail.mensaje || 'Puedes recoger los materiales en ventanilla.') + '</span>';
+          banner.style.display = 'flex';
+        }
+      }
+    });
+  })();
+</script>
+
+</body>
+</html>

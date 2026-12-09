@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="modalDevolucionHerramienta(origenRetorno)">
+  <div id="modal-devolucion-herramienta"
+       class="modal-overlay"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="modal-dev-herr-title">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-dev-herr-title" class="modal-title">Registrar Devolución de Herramienta</h3>
+          <p class="modal-subtitle">Vinculado estrictamente a OTs despachadas con herramientas pendientes de retorno.</p>
+        </div>
+        <button type="button" class="modal-close" onclick="cerrarModalDevolucionHerramienta()" aria-label="Cerrar modal">
+          &times;
+        </button>
+      </div>
+
+      <form th:action="@{/almacen/herramientas/devolver}" method="post" onsubmit="return validarDevolucionHerramienta()">
+        <input type="hidden" name="origen" th:value="${origenRetorno != null ? origenRetorno : '/almacen/bandeja'}" />
+        <input type="hidden" id="dh-insumo" name="idInsumo" required />
+        <input type="hidden" id="dh-ot" name="codigoOt" required />
+
+        <div class="modal-body">
+          <div th:if="${#lists.isEmpty(prestamosActivos)}" class="alert alert-info">
+            <span>No existen herramientas pendientes de devolución en OTs activas en este momento.</span>
+          </div>
+
+          <div class="form-group" th:unless="${#lists.isEmpty(prestamosActivos)}">
+            <label for="dh-prestamo-select" class="form-label">
+              OT Activa y Herramienta Prestada <span class="required">*</span>
+            </label>
+            <select id="dh-prestamo-select"
+                    class="form-select"
+                    data-placeholder="Escribe código OT, técnico o herramienta..."
+                    onchange="sincronizarPrestamoDevolucion()"
+                    required>
+              <option value="">-- Seleccionar préstamo activo --</option>
+              <option th:each="pr : ${prestamosActivos}"
+                      th:value="${pr.codigoOt + '::' + pr.idInsumo}"
+                      th:data-ot="${pr.codigoOt}"
+                      th:data-insumo="${pr.idInsumo}"
+                      th:data-max="${pr.cantidadPendiente}"
+                      th:data-tecnico="${pr.nombreTecnico}"
+                      th:data-terminado="${pr.servicioTerminado}"
+                      th:text="${pr.codigoOt + ' · ' + pr.codigoOem + ' — ' + pr.descripcionTecnica + ' (' + pr.nombreTecnico + ' · Pend: ' + pr.cantidadPendiente + ')'}">
+                OT-2026-0405 · HERR-01
+              </option>
+            </select>
+            <span id="dh-prestamo-hint" class="form-hint">
+              Solo se permiten devoluciones de herramientas efectivamente despachadas y con saldo pendiente.
+            </span>
+          </div>
+
+          <div class="form-group" th:unless="${#lists.isEmpty(prestamosActivos)}">
+            <label for="dh-cantidad" class="form-label">Cantidad Retornada <span class="required">*</span></label>
+            <input id="dh-cantidad" name="cantidad" type="number" min="1" value="1"
+                   class="form-control mono" required />
+          </div>
+
+          <div class="form-group" th:unless="${#lists.isEmpty(prestamosActivos)}">
+            <label for="dh-obs" class="form-label">Estado físico / Observaciones</label>
+            <textarea id="dh-obs" name="observaciones" class="form-textarea"
+                      placeholder="Ej. Herramienta devuelta limpia, calibrada y en maletín original."></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="cerrarModalDevolucionHerramienta()">Cancelar</button>
+          <button type="submit"
+                  class="btn btn-warning"
+                  th:disabled="${#lists.isEmpty(prestamosActivos)}">
+            Confirmar Devolución
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var overlay = document.getElementById('modal-devolucion-herramienta');
+      var selPrestamo = document.getElementById('dh-prestamo-select');
+      var inputInsumo = document.getElementById('dh-insumo');
+      var inputOt = document.getElementById('dh-ot');
+      var inputCant = document.getElementById('dh-cantidad');
+      var hintEl = document.getElementById('dh-prestamo-hint');
+      if (!overlay) return;
+
+      window.sincronizarPrestamoDevolucion = function () {
+        if (!selPrestamo) return;
+        var opt = selPrestamo.options[selPrestamo.selectedIndex];
+        if (!opt || !opt.value) {
+          if (inputInsumo) inputInsumo.value = '';
+          if (inputOt) inputOt.value = '';
+          return;
+        }
+        var ot = opt.getAttribute('data-ot') || '';
+        var idInsumo = opt.getAttribute('data-insumo') || '';
+        var maxCant = Number(opt.getAttribute('data-max') || '1');
+        var tecnico = opt.getAttribute('data-tecnico') || '';
+        var terminado = opt.getAttribute('data-terminado') === 'true';
+
+        if (inputOt) inputOt.value = ot;
+        if (inputInsumo) inputInsumo.value = idInsumo;
+        if (inputCant) {
+          inputCant.max = String(maxCant);
+          inputCant.value = String(maxCant);
+        }
+        if (hintEl) {
+          hintEl.textContent = 'Técnico: ' + tecnico + ' · Máximo retornable: ' + maxCant + (terminado ? ' · OT con servicio terminado.' : ' · OT en curso.');
+        }
+      };
+
+      window.validarDevolucionHerramienta = function () {
+        window.sincronizarPrestamoDevolucion();
+        return Boolean(inputOt && inputOt.value && inputInsumo && inputInsumo.value);
+      };
+
+      window.abrirModalDevolucionHerramienta = function () {
+        overlay.classList.add('open');
+        if (selPrestamo) selPrestamo.dispatchEvent(new CustomEvent('fl:refresh-select'));
+      };
+
+      window.abrirModalDevolucionConPrestamo = function (btn) {
+        if (selPrestamo && btn) {
+          var key = (btn.getAttribute('data-ot') || '') + '::' + (btn.getAttribute('data-insumo') || '');
+          selPrestamo.value = key;
+          window.sincronizarPrestamoDevolucion();
+          selPrestamo.dispatchEvent(new CustomEvent('fl:refresh-select'));
+        }
+        overlay.classList.add('open');
+      };
+
+      window.cerrarModalDevolucionHerramienta = function () {
+        overlay.classList.remove('open');
+      };
+
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay) window.cerrarModalDevolucionHerramienta();
+      });
+
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && overlay.classList.contains('open')) {
+          window.cerrarModalDevolucionHerramienta();
+        }
+      });
+    })();
+  </script>
+</th:block>
+
+</body>
+</html>

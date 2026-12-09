@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="_csrf" th:content="${_csrf.token}" />
+  <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+  <title>Recepción de Almacén — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('recepcion')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Almacén', 'Recepción e Ingreso de Mercadería')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Recepción de Repuestos y Herramientas</h1>
+          <p class="page-subtitle">
+            Escanea o escribe el código OEM para autocompletar la ficha. Al registrar un ingreso se actualiza el Kardex y se reevalúan automáticamente las OTs incompletas.
+          </p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-secondary" onclick="abrirModalAltaInsumo('')">
+            + Alta rápida de ítem
+          </button>
+          <a th:href="@{/almacen/kardex}" class="btn btn-navy">Ver Kardex completo</a>
+        </div>
+      </div>
+
+      <!-- Guía rápida en 3 pasos -->
+      <div class="quick-guide-bar" role="note">
+        <span class="quick-guide-step"><strong>1.</strong> Elige del catálogo o digita un código OEM nuevo</span>
+        <span class="quick-guide-sep" aria-hidden="true">→</span>
+        <span class="quick-guide-step"><strong>2.</strong> Selecciona el proveedor (o créalo al instante desde el combo)</span>
+        <span class="quick-guide-sep" aria-hidden="true">→</span>
+        <span class="quick-guide-step"><strong>3.</strong> Confirma el ingreso; las OTs <strong>INCOMPLETO</strong> pasan a <strong>LISTO</strong> automáticamente</span>
+      </div>
+
+      <!-- Alertas Flash -->
+      <div th:if="${error}" class="alert alert-danger" role="alert">
+        <span th:text="${error}">Error al registrar el ingreso.</span>
+      </div>
+
+      <div th:if="${mensaje}" class="alert alert-success" role="status">
+        <span th:text="${mensaje}">Ingreso registrado correctamente.</span>
+      </div>
+
+      <!-- Resumen de Comprobante tras confirmar ingreso -->
+      <section th:if="${comprobanteResumen != null}" class="card" aria-label="Resumen de comprobante de ingreso">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Comprobante de Ingreso Registrado</h2>
+            <p class="card-subtitle">Asiento inmutable de entrada asentado en Kardex.</p>
+          </div>
+          <span class="badge badge-success">ENTRADA CONFIRMADA</span>
+        </div>
+        <div class="card-body">
+          <div class="spec-grid">
+            <div>
+              <div class="spec-item-label">Documento de Referencia</div>
+              <div class="spec-item-value mono" th:text="${comprobanteResumen['documentoReferencia']}">GR-001-00420</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Código OEM</div>
+              <div class="spec-item-value mono" th:text="${comprobanteResumen['codigoOem']}">REX-4WE6D</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Cantidad Ingresada</div>
+              <div class="spec-item-value mono" style="color: var(--fl-success);"
+                   th:text="${'+' + comprobanteResumen['cantidad'] + ' ' + comprobanteResumen['unidadMedida']}">+10 UND</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Descripción Técnica</div>
+              <div class="spec-item-value" th:text="${comprobanteResumen['descripcion']}">Válvula direccional</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Proveedor de Recepción</div>
+              <div class="spec-item-value" th:text="${comprobanteResumen['proveedor'] ?: 'Proveedor homologado'}">Hidráulica Industrial S.A.C.</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Nuevo Saldo en Anaquel</div>
+              <div class="spec-item-value mono"
+                   th:text="${comprobanteResumen['nuevoSaldo'] + ' ' + comprobanteResumen['unidadMedida']}">18 UND</div>
+            </div>
+            <div>
+              <div class="spec-item-label">Fecha y Hora</div>
+              <div class="spec-item-value mono" th:text="${comprobanteResumen['fechaHora']}">2026-11-29 17:10</div>
+            </div>
+          </div>
+
+          <div th:if="${pedidosPromovidos != null and !#lists.isEmpty(pedidosPromovidos)}"
+               class="alert alert-info" style="margin-top: 14px;">
+            <span>
+              <strong>Cierre automático de espera (CUS-02):</strong>
+              Las siguientes Órdenes de Trabajo pasaron a estado <strong>LISTO</strong> y sus técnicos fueron notificados en vivo:
+              <strong class="mono" th:text="${#strings.listJoin(pedidosPromovidos, ', ')}">OT-2026-0412</strong>.
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Formulario Principal de Recepción con Autocompletado AJAX -->
+      <section class="card" aria-label="Formulario de recepción de mercadería">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Registrar Ingreso a Almacén</h2>
+            <p class="card-subtitle">
+              Ingresa el código OEM y presiona <strong>Enter</strong> o sal del campo para validar existencia en tiempo real.
+            </p>
+          </div>
+          <span id="estado-busqueda-oem" class="badge badge-neutral">Esperando código OEM</span>
+        </div>
+
+        <div class="card-body">
+          <form th:action="@{/almacen/recepcion/registrar}"
+                method="post"
+                id="form-recepcion"
+                class="taller-grid"
+                onsubmit="return validarFormularioRecepcion()">
+
+            <input type="hidden" id="rec-id-insumo" name="idInsumo" required />
+
+            <!-- Selector rápido con búsqueda para cargar producto por nombre o OEM -->
+            <div class="form-group">
+              <label for="rec-selector-rapido" class="form-label">
+                Búsqueda rápida en catálogo (escribe OEM, descripción o marca)
+              </label>
+              <select id="rec-selector-rapido"
+                      class="form-select"
+                      data-placeholder="Escribe para buscar un repuesto o herramienta existente..."
+                      onchange="cargarOemDesdeSelector(this.value)">
+                <option value="">-- Buscar en catálogo o ingresar nuevo código OEM abajo --</option>
+                <option th:each="cat : ${catalogoInsumos}"
+                        th:value="${cat.codigoOem}"
+                        th:text="${cat.codigoOem + ' — ' + cat.descripcionTecnica + ' (' + cat.marca + ' · Stock: ' + cat.stockActual + ')'}">
+                  OEM — Descripción
+                </option>
+              </select>
+            </div>
+
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label for="rec-codigo-oem" class="form-label">
+                  Código OEM <span class="required">*</span>
+                </label>
+                <div style="display: flex; gap: 8px;">
+                  <input id="rec-codigo-oem"
+                         type="text"
+                         class="form-control mono"
+                         placeholder="Ej. P4WE6D-6X"
+                         autocomplete="off"
+                         th:data-api-base="@{/api/almacen/insumo/}"
+                         required />
+                  <button type="button"
+                          id="btn-buscar-oem"
+                          class="btn btn-secondary btn-sm"
+                          onclick="buscarCodigoOem(true)">
+                    Buscar
+                  </button>
+                </div>
+                <span class="form-hint">Si el código no existe (404), se abrirá el alta rápida automáticamente.</span>
+              </div>
+
+              <div class="form-group">
+                <label for="rec-cantidad" class="form-label">
+                  Cantidad a Ingresar <span class="required">*</span>
+                </label>
+                <input id="rec-cantidad"
+                       name="cantidad"
+                       type="number"
+                       min="1"
+                       value="1"
+                       class="form-control mono"
+                       disabled
+                       required />
+              </div>
+
+              <div class="form-group">
+                <label for="rec-documento" class="form-label">
+                  Documento de Referencia (Guía / Factura) <span class="required">*</span>
+                </label>
+                <input id="rec-documento"
+                       name="documentoReferencia"
+                       type="text"
+                       class="form-control mono"
+                       placeholder="Ej. GR-001-00485 / F001-00912"
+                       maxlength="80"
+                       disabled
+                       required />
+              </div>
+            </div>
+
+            <!-- Panel de Autocompletado del Ítem Encontrado -->
+            <div id="panel-insumo-autocompletado" class="spec-grid" style="display: none;">
+              <div>
+                <div class="spec-item-label">Descripción Técnica</div>
+                <div id="rec-view-desc" class="spec-item-value">—</div>
+              </div>
+              <div>
+                <div class="spec-item-label">Marca / Tipo</div>
+                <div id="rec-view-marca" class="spec-item-value">—</div>
+              </div>
+              <div>
+                <div class="spec-item-label">Stock Actual / Anaquel</div>
+                <div id="rec-view-stock" class="spec-item-value mono">—</div>
+              </div>
+            </div>
+
+            <!-- Selector Obligatorio de Proveedor correspondiente al Producto -->
+            <div class="form-grid-2">
+              <div class="form-group">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                  <label for="rec-id-proveedor" class="form-label">
+                    Proveedor del Producto <span class="required">*</span>
+                  </label>
+                  <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.76rem; color: var(--fl-steel); font-weight: 600; cursor: pointer;">
+                    <input type="checkbox" id="rec-ver-todos-prov" disabled onchange="renderizarOpcionesProveedor()" />
+                    <span>Ver todos los proveedores del directorio</span>
+                  </label>
+                </div>
+                <select id="rec-id-proveedor"
+                        name="idProveedor"
+                        class="form-select"
+                        data-create-provider="true"
+                        data-placeholder="Escribe razón social o RUC del proveedor..."
+                        disabled
+                        required>
+                  <option value="">-- Primero valida un código OEM --</option>
+                </select>
+                <span id="rec-prov-hint" class="form-hint">
+                  Muestra los proveedores homologados para este producto (marca la casilla superior para vincular uno adicional).
+                </span>
+              </div>
+
+              <div class="form-group">
+                <label for="rec-motivo" class="form-label">Observaciones de recepción (opcional)</label>
+                <input id="rec-motivo"
+                       name="motivoJustificacion"
+                       type="text"
+                       class="form-control"
+                       placeholder="Ej. Reposición orden de compra OC-2026-114 verificada sin daños"
+                       maxlength="255"
+                       disabled />
+              </div>
+            </div>
+
+            <!-- Catálogo oculto de proveedores activos del directorio para modo "Ver todos" -->
+            <select id="rec-directorio-proveedores" style="display: none;" aria-hidden="true" data-no-search="true">
+              <option th:each="p : ${proveedoresActivos}"
+                      th:value="${p.idProveedor}"
+                      th:text="${p.razonSocial + ' (RUC ' + p.ruc + ')'}">
+                Proveedor S.A.C.
+              </option>
+            </select>
+
+            <div class="action-row">
+              <span class="form-hint" id="rec-hint-submit">
+                Valide primero un código OEM existente o cree uno nuevo mediante el modal de alta rápida.
+              </span>
+              <div style="display: flex; gap: 10px;">
+                <button type="button" class="btn btn-secondary" onclick="reiniciarFormularioRecepcion()">
+                  Limpiar
+                </button>
+                <button type="submit" id="btn-confirmar-ingreso" class="btn btn-primary" disabled>
+                  Confirmar Ingreso y Actualizar Stock
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Grilla Inferior: Stock Crítico para Reposición Rápida + Últimas Entradas -->
+      <div class="form-grid-2">
+        <section class="card" aria-label="Ítems con stock crítico">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Ítems en Stock Crítico</h2>
+              <p class="card-subtitle">Haz clic en "Cargar OEM" para iniciar su recepción inmediata.</p>
+            </div>
+            <span class="badge badge-danger mono" th:text="${#lists.size(insumosStockBajo)}">0</span>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Código OEM</th>
+                  <th>Descripción</th>
+                  <th class="text-right">Stock / Mín.</th>
+                  <th class="text-center">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr th:each="it : ${insumosStockBajo}" class="row-stock-critico">
+                  <td class="mono" style="font-weight: 700;" th:text="${it.codigoOem}">OEM</td>
+                  <td style="font-size: 0.8rem;" th:text="${it.descripcionTecnica}">Descripción</td>
+                  <td class="text-right mono" style="color: var(--fl-danger); font-weight: 700;"
+                      th:text="${it.stockActual + ' / ' + it.stockMinimo}">0 / 2</td>
+                  <td class="text-center">
+                    <button type="button"
+                            class="btn btn-secondary btn-sm"
+                            th:data-oem="${it.codigoOem}"
+                            onclick="cargarOemDesdeLista(this.getAttribute('data-oem'))">
+                      Cargar OEM
+                    </button>
+                  </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(insumosStockBajo)}">
+                  <td colspan="4" class="empty-state">No hay ítems en stock crítico en este momento.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Últimas entradas registradas">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Últimas Entradas en Kardex</h2>
+              <p class="card-subtitle">Historial reciente de ingresos verificados.</p>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Código OEM</th>
+                  <th class="text-right">Cant.</th>
+                  <th class="text-right">Saldo</th>
+                  <th>Documento</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr th:each="mov, st : ${ultimasEntradas}" th:if="${st.index < 8}">
+                  <td class="mono" style="font-size: 0.76rem; color: var(--fl-text-muted);"
+                      th:text="${#temporals.format(mov.fechaHora, 'dd/MM HH:mm')}">29/11 10:15</td>
+                  <td class="mono" style="font-weight: 600;" th:text="${mov.insumo.codigoOem}">OEM</td>
+                  <td class="text-right mono" style="color: var(--fl-success); font-weight: 700;"
+                      th:text="${'+' + mov.cantidad}">+5</td>
+                  <td class="text-right mono" th:text="${mov.stockSaldo}">12</td>
+                  <td class="mono" style="font-size: 0.78rem;" th:text="${mov.documentoReferencia}">GR-001</td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(ultimasEntradas)}">
+                  <td colspan="5" class="empty-state">Aún no se registran ingresos de mercadería.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Modal Alta Rápida de Insumo + Primer Proveedor y Modal Proveedor Rápido -->
+<th:block th:replace="~{modales/modal-alta-insumo :: modalAltaInsumo}"></th:block>
+<th:block th:replace="~{modales/modal-proveedor :: modalProveedor}"></th:block>
+
+<script>
+  (function () {
+    var inputOem = document.getElementById('rec-codigo-oem');
+    var inputId = document.getElementById('rec-id-insumo');
+    var inputCantidad = document.getElementById('rec-cantidad');
+    var inputDocumento = document.getElementById('rec-documento');
+    var inputMotivo = document.getElementById('rec-motivo');
+    var selectProveedor = document.getElementById('rec-id-proveedor');
+    var chkTodosProv = document.getElementById('rec-ver-todos-prov');
+    var directorioProv = document.getElementById('rec-directorio-proveedores');
+    var hintProv = document.getElementById('rec-prov-hint');
+    var btnConfirmar = document.getElementById('btn-confirmar-ingreso');
+    var badgeEstado = document.getElementById('estado-busqueda-oem');
+    var panelAuto = document.getElementById('panel-insumo-autocompletado');
+    var hintSubmit = document.getElementById('rec-hint-submit');
+
+    var ultimoOemConsultado = '';
+    var proveedoresProductoActual = [];
+
+    function habilitarCamposIngreso(habilitar) {
+      if (inputCantidad) inputCantidad.disabled = !habilitar;
+      if (inputDocumento) inputDocumento.disabled = !habilitar;
+      if (inputMotivo) inputMotivo.disabled = !habilitar;
+      if (selectProveedor) selectProveedor.disabled = !habilitar;
+      if (chkTodosProv) chkTodosProv.disabled = !habilitar;
+      if (btnConfirmar) btnConfirmar.disabled = !habilitar;
+    }
+
+    function obtenerDirectorioGeneral() {
+      var list = [];
+      if (!directorioProv) return list;
+      Array.prototype.forEach.call(directorioProv.options, function (opt) {
+        if (opt.value) list.push({ idProveedor: opt.value, etiqueta: opt.textContent });
+      });
+      return list;
+    }
+
+    window.renderizarOpcionesProveedor = function () {
+      if (!selectProveedor) return;
+      var verTodos = chkTodosProv && chkTodosProv.checked;
+      var fuente = (!verTodos && proveedoresProductoActual.length > 0)
+        ? proveedoresProductoActual
+        : obtenerDirectorioGeneral();
+
+      while (selectProveedor.firstChild) {
+        selectProveedor.removeChild(selectProveedor.firstChild);
+      }
+
+      var placeholderOpt = document.createElement('option');
+      placeholderOpt.value = '';
+      placeholderOpt.textContent = '-- Seleccionar proveedor --';
+      selectProveedor.appendChild(placeholderOpt);
+
+      var valorPreferente = '';
+      fuente.forEach(function (p) {
+        var opt = document.createElement('option');
+        opt.value = String(p.idProveedor);
+        if (p.etiqueta) {
+          opt.textContent = p.etiqueta;
+        } else {
+          var pref = p.esProveedorPreferente ? '★ Preferente · ' : '';
+          var cod = p.codigoParteProveedor ? ' · Cód: ' + p.codigoParteProveedor : '';
+          opt.textContent = pref + p.razonSocial + ' (RUC ' + p.ruc + ')' + cod;
+        }
+        selectProveedor.appendChild(opt);
+        if (!valorPreferente && p.esProveedorPreferente) {
+          valorPreferente = String(p.idProveedor);
+        }
+      });
+
+      if (valorPreferente) {
+        selectProveedor.value = valorPreferente;
+      } else if (proveedoresProductoActual.length === 1 && !verTodos) {
+        selectProveedor.value = String(proveedoresProductoActual[0].idProveedor);
+      }
+
+      if (hintProv) {
+        if (proveedoresProductoActual.length === 0) {
+          hintProv.textContent = 'Este producto aún no tiene proveedores vinculados; selecciona uno del directorio y se asociará automáticamente.';
+        } else if (verTodos) {
+          hintProv.textContent = 'Mostrando todo el directorio activo. Si eliges un proveedor nuevo se vinculará al producto al guardar.';
+        } else {
+          hintProv.textContent = 'Mostrando ' + proveedoresProductoActual.length + ' proveedor(es) homologado(s) para este producto.';
+        }
+      }
+
+      selectProveedor.dispatchEvent(new CustomEvent('fl:refresh-select'));
+    };
+
+    window.seleccionarInsumoEnRecepcion = function (item) {
+      if (!item || !item.idInsumo) return;
+      inputId.value = item.idInsumo;
+      inputOem.value = item.codigoOem || '';
+      ultimoOemConsultado = (item.codigoOem || '').toUpperCase();
+      proveedoresProductoActual = Array.isArray(item.proveedores) ? item.proveedores : [];
+
+      if (chkTodosProv) {
+        chkTodosProv.checked = proveedoresProductoActual.length === 0;
+      }
+
+      document.getElementById('rec-view-desc').textContent = item.descripcionTecnica || '—';
+      document.getElementById('rec-view-marca').textContent = (item.marca || '—') + ' · ' + (item.tipoItem || 'REPUESTO');
+      document.getElementById('rec-view-stock').textContent =
+        item.stockActual + ' ' + (item.unidadMedida || 'UND') + ' · Anaquel ' + (item.ubicacionAnaquel || '—');
+
+      panelAuto.style.display = 'grid';
+      badgeEstado.className = 'badge badge-success';
+      badgeEstado.textContent = 'OEM Validado: ' + item.codigoOem;
+      hintSubmit.textContent = 'Ítem listo para recibir stock. Selecciona el proveedor, ingresa cantidad y guía/factura.';
+
+      habilitarCamposIngreso(true);
+      window.renderizarOpcionesProveedor();
+      if (inputCantidad) inputCantidad.focus();
+    };
+
+    window.reiniciarFormularioRecepcion = function () {
+      ultimoOemConsultado = '';
+      proveedoresProductoActual = [];
+      if (inputId) inputId.value = '';
+      if (inputOem) inputOem.value = '';
+      if (inputCantidad) inputCantidad.value = '1';
+      if (inputDocumento) inputDocumento.value = '';
+      if (inputMotivo) inputMotivo.value = '';
+      if (chkTodosProv) chkTodosProv.checked = false;
+      if (selectProveedor) {
+        selectProveedor.innerHTML = '<option value="">-- Primero valida un código OEM --</option>';
+        selectProveedor.dispatchEvent(new CustomEvent('fl:refresh-select'));
+      }
+      if (panelAuto) panelAuto.style.display = 'none';
+      if (badgeEstado) {
+        badgeEstado.className = 'badge badge-neutral';
+        badgeEstado.textContent = 'Esperando código OEM';
+      }
+      if (hintSubmit) {
+        hintSubmit.textContent = 'Valide primero un código OEM existente o cree uno nuevo mediante el modal de alta rápida.';
+      }
+      habilitarCamposIngreso(false);
+    };
+
+    window.buscarCodigoOem = function (forzar) {
+      if (!inputOem) return;
+      var codigo = inputOem.value.trim().toUpperCase();
+      inputOem.value = codigo;
+      if (!codigo) return;
+      if (!forzar && codigo === ultimoOemConsultado && inputId.value) return;
+
+      ultimoOemConsultado = codigo;
+      var base = inputOem.getAttribute('data-api-base') || '/api/almacen/insumo/';
+
+      badgeEstado.className = 'badge badge-info';
+      badgeEstado.textContent = 'Buscando ' + codigo + '...';
+
+      fetch(base + encodeURIComponent(codigo), { headers: { 'Accept': 'application/json' } })
+        .then(function (resp) {
+          if (resp.status === 404) {
+            inputId.value = '';
+            panelAuto.style.display = 'none';
+            habilitarCamposIngreso(false);
+            badgeEstado.className = 'badge badge-warning';
+            badgeEstado.textContent = 'No catalogado (404) — Alta rápida';
+            if (typeof window.abrirModalAltaInsumo === 'function') {
+              window.abrirModalAltaInsumo(codigo);
+            }
+            return null;
+          }
+          if (!resp.ok) throw new Error('Error consultando código OEM (HTTP ' + resp.status + ')');
+          return resp.json();
+        })
+        .then(function (data) {
+          if (data && data.encontrado) {
+            window.seleccionarInsumoEnRecepcion(data);
+          }
+        })
+        .catch(function (err) {
+          badgeEstado.className = 'badge badge-danger';
+          badgeEstado.textContent = 'Error de consulta';
+          hintSubmit.textContent = err.message;
+        });
+    };
+
+    window.cargarOemDesdeSelector = function (oem) {
+      if (!oem) return;
+      window.cargarOemDesdeLista(oem);
+    };
+
+    window.cargarOemDesdeLista = function (oem) {
+      if (!inputOem) return;
+      inputOem.value = oem || '';
+      window.buscarCodigoOem(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.validarFormularioRecepcion = function () {
+      if (!inputId.value) {
+        window.buscarCodigoOem(true);
+        return false;
+      }
+      if (selectProveedor && !selectProveedor.value) {
+        hintSubmit.textContent = 'Debes seleccionar el proveedor correspondiente al producto antes de confirmar el ingreso.';
+        return false;
+      }
+      return true;
+    };
+
+    if (inputOem) {
+      inputOem.addEventListener('blur', function () {
+        if (inputOem.value.trim()) window.buscarCodigoOem(false);
+      });
+      inputOem.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          window.buscarCodigoOem(true);
+        }
+      });
+    }
+  })();
+</script>
+
+</body>
+</html>

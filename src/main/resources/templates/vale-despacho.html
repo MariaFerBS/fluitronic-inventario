@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title th:text="${'Vale de Despacho ' + vale.numeroVale + ' — Fluitronic S.A.C.'}">Vale de Despacho — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('bandeja-pedidos')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Almacén', 'Vale de Despacho')}"></header>
+
+    <main class="main-content">
+      <!-- Barra de Acciones (oculta al imprimir) -->
+      <div class="page-header no-print">
+        <div>
+          <h1 class="page-title" th:text="${'Vale de Despacho ' + vale.numeroVale}">Vale de Despacho</h1>
+          <p class="page-subtitle">Documento oficial de salida de almacén vinculado a Orden de Trabajo.</p>
+        </div>
+        <div class="page-actions">
+          <a th:href="@{/almacen/bandeja}" class="btn btn-secondary">Volver a Bandeja</a>
+          <a th:href="@{/almacen/pedidos/{id}/vale/pdf(id=${pedido.idPedido})}" class="btn btn-navy">
+            Descargar PDF
+          </a>
+          <button type="button" class="btn btn-primary" onclick="window.print()">
+            Imprimir Vale (A4)
+          </button>
+        </div>
+      </div>
+
+      <div th:if="${mensaje}" class="alert alert-success no-print" role="status">
+        <span th:text="${mensaje}"></span>
+      </div>
+
+      <!-- Hoja Imprimible A4 -->
+      <section class="vale-sheet" aria-label="Documento Vale de Despacho">
+        <div class="vale-header">
+          <div>
+            <div style="font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; color: var(--fl-navy);">
+              FLUITRONIC S.A.C.
+            </div>
+            <div style="font-size: 0.82rem; color: var(--fl-text-muted); margin-top: 2px;">
+              RUC 20519843210 &middot; Almacén Central de Repuestos Oleohidráulicos
+            </div>
+          </div>
+
+          <div style="text-align: right;">
+            <div style="font-size: 0.78rem; font-weight: 700; color: var(--fl-steel);">VALE DE DESPACHO</div>
+            <div class="mono" style="font-size: 1.25rem; font-weight: 800; color: var(--fl-navy);"
+                 th:text="${vale.numeroVale}">VD-OT-2026-0418</div>
+            <div class="mono" style="font-size: 0.78rem; color: var(--fl-text-muted);"
+                 th:text="${'Emitido: ' + vale.fechaEmision}">Emitido: 2026-11-29 10:00</div>
+          </div>
+        </div>
+
+        <div class="spec-grid" style="margin-bottom: 20px;">
+          <div>
+            <div class="spec-item-label">Orden de Trabajo (OT)</div>
+            <div class="spec-item-value mono" th:text="${vale.codigoOt}">OT-2026-0418</div>
+          </div>
+          <div>
+            <div class="spec-item-label">Técnico Solicitante</div>
+            <div class="spec-item-value" th:text="${vale.tecnicoSolicitante}">Jorge Luis Quispe</div>
+          </div>
+          <div>
+            <div class="spec-item-label">Estado del Pedido</div>
+            <div class="spec-item-value">
+              <span class="badge badge-success" th:text="${vale.estadoPedido.name()}">LISTO</span>
+            </div>
+          </div>
+        </div>
+
+        <div th:if="${vale.observaciones != null and !vale.observaciones.isBlank()}"
+             style="margin-bottom: 18px; font-size: 0.85rem; color: var(--fl-text-secondary);">
+          <strong>Observaciones:</strong> <span th:text="${vale.observaciones}"></span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Código OEM</th>
+                <th>Tipo</th>
+                <th>Descripción Técnica</th>
+                <th>Anaquel</th>
+                <th class="text-right">Solicitado</th>
+                <th class="text-right">Despachado</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="det : ${vale.itemsDespachados}">
+                <td class="mono" style="font-weight: 700;"
+                    th:text="${det.insumo != null ? det.insumo.codigoOem : 'NUEVO'}">OEM</td>
+                <td th:text="${det.insumo != null ? det.insumo.tipoItem.name() : 'POR COTIZAR'}">REPUESTO</td>
+                <td th:text="${det.insumo != null ? det.insumo.descripcionTecnica : det.datosReferencialesNuevo}">
+                  Descripción
+                </td>
+                <td class="mono" th:text="${det.insumo != null ? det.insumo.ubicacionAnaquel : '—'}">A-01</td>
+                <td class="text-right mono"
+                    th:text="${det.cantidadSolicitada + ' ' + (det.insumo != null ? det.insumo.unidadMedida : 'UND')}">
+                  2 UND
+                </td>
+                <td class="text-right mono" style="font-weight: 700;"
+                    th:text="${det.cantidadDespachada + ' ' + (det.insumo != null ? det.insumo.unidadMedida : 'UND')}">
+                  2 UND
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p style="font-size: 0.78rem; color: var(--fl-text-muted); margin-top: 16px;">
+          Nota de control: Las herramientas entregadas en este vale deben ser retornadas al Almacén Central al culminar la Orden de Trabajo para su registro en Kardex (DEVOLUCION_HERRAMIENTA).
+        </p>
+
+        <div class="vale-signatures">
+          <div class="vale-signature-line">
+            <strong>Entregado por:</strong> Jefatura de Almacén<br />
+            <span th:text="${usuarioActual != null ? usuarioActual.nombreCompleto : ''}">Almacén</span>
+          </div>
+          <div class="vale-signature-line">
+            <strong>Recibido conforme por:</strong> Técnico de Mantenimiento<br />
+            <span th:text="${vale.tecnicoSolicitante}">Técnico</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+</body>
+</html>

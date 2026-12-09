@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="es"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bandeja de Pedidos de Taller — Fluitronic S.A.C.</title>
+  <link rel="stylesheet" th:href="@{/css/styles.css}" />
+</head>
+<body>
+
+<div class="app-shell">
+  <th:block th:replace="~{fragments/fragment-navbar :: sidebar('bandeja-pedidos')}"></th:block>
+
+  <div class="main-wrapper">
+    <header th:replace="~{fragments/fragment-navbar :: topbar('Almacén', 'Bandeja de Pedidos y Despacho')}"></header>
+
+    <main class="main-content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Bandeja de Pedidos de Taller</h1>
+          <p class="page-subtitle">
+            Evalúa disponibilidad real ítem por ítem, despacha generando Vale de Despacho + Kardex SALIDA o deriva faltantes a Requerimiento de Compra.
+          </p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-warning" onclick="abrirModalDevolucionHerramienta()">
+            Registrar Devolución de Herramienta
+          </button>
+        </div>
+      </div>
+
+      <div class="quick-guide-bar" role="note" aria-label="Guía rápida de Bandeja de Despacho">
+        <span class="quick-guide-step"><span class="quick-guide-num">1</span> En <strong>Bandeja Activa</strong> solo ves OTs con ítems pendientes, faltantes o herramientas aún prestadas</span>
+        <span class="quick-guide-step"><span class="quick-guide-num">2</span> Aprobar y Despachar o Derivar Faltantes en 1 clic (notifica al técnico)</span>
+        <span class="quick-guide-step"><span class="quick-guide-num">3</span> Las OTs terminadas y sin herramientas prestadas pasan automáticamente a <strong>Resumen Completado</strong></span>
+      </div>
+
+      <div th:if="${error}" class="alert alert-danger" role="alert"><span th:text="${error}"></span></div>
+      <div th:if="${advertencia}" class="alert alert-warning" role="status"><span th:text="${advertencia}"></span></div>
+      <div th:if="${mensaje}" class="alert alert-success" role="status"><span th:text="${mensaje}"></span></div>
+
+      <!-- KPIs Operativos de Bandeja -->
+      <section class="kpi-grid" aria-label="Indicadores de pedidos">
+        <div class="kpi-card">
+          <span class="kpi-label">Pendientes</span>
+          <span class="kpi-value kpi-warning" th:text="${countPendientes}">0</span>
+          <span class="kpi-foot">Por evaluar en almacén</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Faltantes / Incompletos</span>
+          <span class="kpi-value kpi-danger" th:text="${countIncompletos}">0</span>
+          <span class="kpi-foot">En espera de reposición / compra</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Listos para entrega</span>
+          <span class="kpi-value kpi-success" th:text="${countListos}">0</span>
+          <span class="kpi-foot">Con vale de despacho emitido</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Completados (Cerrados)</span>
+          <span class="kpi-value" th:text="${#lists.size(pedidosCompletados)}">0</span>
+          <span class="kpi-foot">Servicio finalizado sin deuda de herram.</span>
+        </div>
+      </section>
+
+      <!-- Dos Pestañas: Bandeja Activa vs Resumen Completado -->
+      <div class="bandeja-tabs" role="tablist" aria-label="Secciones de Bandeja de Pedidos">
+        <button type="button"
+                id="tab-btn-activa"
+                role="tab"
+                aria-selected="true"
+                class="bandeja-tab-btn active"
+                onclick="cambiarTabBandeja('ACTIVA')">
+          <span>Bandeja Activa</span>
+          <span class="bandeja-tab-count" th:text="${#lists.size(pedidosActivos)}">0</span>
+        </button>
+        <button type="button"
+                id="tab-btn-completado"
+                role="tab"
+                aria-selected="false"
+                class="bandeja-tab-btn"
+                onclick="cambiarTabBandeja('COMPLETADO')">
+          <span>Resumen Completado</span>
+          <span class="bandeja-tab-count" th:text="${#lists.size(pedidosCompletados)}">0</span>
+        </button>
+      </div>
+
+      <!-- Filtro Rápido -->
+      <section class="card" style="margin-bottom: 16px;">
+        <div class="card-body">
+          <div class="form-grid-3">
+            <div class="form-group span-2">
+              <label for="buscar-ot-bandeja" class="form-label">Buscar por OT o técnico solicitante</label>
+              <input id="buscar-ot-bandeja"
+                     type="search"
+                     class="form-control"
+                     placeholder="Ej. OT-2026-0418, Jorge Quispe..."
+                     oninput="filtrarBandejaPedidos()" />
+            </div>
+            <div class="form-group" id="grupo-filtro-estado-activo">
+              <label for="filtro-estado-bandeja" class="form-label">Filtrar bandeja activa</label>
+              <select id="filtro-estado-bandeja" class="form-select" onchange="filtrarBandejaPedidos()">
+                <option value="">Todas las OTs activas</option>
+                <option value="PENDIENTE">PENDIENTE</option>
+                <option value="INCOMPLETO">FALTANTES / INCOMPLETO</option>
+                <option value="LISTO">LISTO PARA ENTREGA</option>
+                <option value="HERRAMIENTAS">CON HERRAMIENTAS PRESTADAS</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PESTAÑA 1: BANDEJA ACTIVA (SOLO OTs QUE REQUIEREN ACCIÓN) -->
+      <div id="panel-bandeja-activa" class="taller-grid">
+        <article th:each="ped : ${pedidosActivos}"
+                 class="card pedido-card-item"
+                 th:with="hayDeficit=${tieneDeficitPorPedido[ped.idPedido] == true},
+                          conPrestamo=${pedidosConHerramientasPendientes.contains(ped.idPedido)}"
+                 th:data-ot="${ped.codigoOt}"
+                 th:data-tecnico="${ped.tecnico.nombreCompleto}"
+                 th:data-estado="${ped.estadoPedido.name()}"
+                 th:data-herramientas="${conPrestamo ? 'SI' : 'NO'}">
+
+          <div class="card-header">
+            <div>
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <h2 class="card-title mono" th:text="${ped.codigoOt}">OT-2026-0418</h2>
+                <span th:if="${ped.estadoPedido.name() == 'PENDIENTE'}" class="badge badge-warning">PENDIENTE</span>
+                <span th:if="${ped.estadoPedido.name() == 'INCOMPLETO'}" class="badge badge-danger">INCOMPLETO</span>
+                <span th:if="${ped.estadoPedido.name() == 'LISTO'}" class="badge badge-success">LISTO</span>
+                <span th:if="${ped.estadoPedido.name() == 'DESPACHADO'}" class="badge badge-info">DESPACHADO</span>
+                <span th:if="${ped.estadoPedido.name() == 'DESPACHADO' and ped.servicioTerminado}" class="badge badge-danger">
+                  Servicio terminado · Esperando retorno
+                </span>
+              </div>
+              <p class="card-subtitle">
+                Técnico: <strong th:text="${ped.tecnico.nombreCompleto}">Jorge Quispe</strong>
+                &middot; Solicitado:
+                <span class="mono" th:text="${#temporals.format(ped.fechaSolicitud, 'yyyy-MM-dd HH:mm')}">2026-11-29 08:30</span>
+                <th:block th:if="${ped.observaciones != null and !ped.observaciones.isBlank()}">
+                  &middot; <span th:text="${ped.observaciones}">Observaciones</span>
+                </th:block>
+              </p>
+            </div>
+
+            <div class="page-actions">
+              <!-- Acción principal única para PENDIENTE o INCOMPLETO según stock real -->
+              <th:block th:if="${ped.estadoPedido.name() == 'PENDIENTE' or ped.estadoPedido.name() == 'INCOMPLETO'}">
+                <form th:if="${!hayDeficit}"
+                      th:action="@{/almacen/pedidos/{id}/despachar(id=${ped.idPedido})}"
+                      method="post"
+                      style="display: inline;">
+                  <button type="submit" class="btn btn-success btn-sm">
+                    Aprobar y Despachar
+                  </button>
+                </form>
+
+                <form th:if="${hayDeficit}"
+                      th:action="@{/almacen/pedidos/{id}/derivar-compras(id=${ped.idPedido})}"
+                      method="post"
+                      style="display: inline;">
+                  <button type="submit" class="btn btn-danger btn-sm">
+                    Derivar Faltantes a Compras
+                  </button>
+                </form>
+              </th:block>
+
+              <!-- Acciones para pedidos LISTO -->
+              <th:block th:if="${ped.estadoPedido.name() == 'LISTO'}">
+                <a th:href="@{/almacen/pedidos/{id}/vale(id=${ped.idPedido})}" class="btn btn-primary btn-sm">
+                  Ver / Imprimir Vale
+                </a>
+                <form th:action="@{/almacen/pedidos/{id}/confirmar-entrega(id=${ped.idPedido})}" method="post" style="display: inline;">
+                  <button type="submit" class="btn btn-navy btn-sm">
+                    Confirmar Entrega Física
+                  </button>
+                </form>
+              </th:block>
+
+              <!-- Acciones para pedidos DESPACHADO que siguen activos (servicio abierto o herramienta sin devolver) -->
+              <th:block th:if="${ped.estadoPedido.name() == 'DESPACHADO'}">
+                <form th:action="@{/almacen/pedidos/{id}/servicio-terminado(id=${ped.idPedido})}" method="post" style="display: inline;">
+                  <input type="hidden" name="terminado" th:value="${!ped.servicioTerminado}" />
+                  <input type="hidden" name="origen" value="/almacen/bandeja" />
+                  <button type="submit"
+                          th:class="${ped.servicioTerminado} ? 'btn btn-secondary btn-sm' : 'btn btn-navy btn-sm'"
+                          th:text="${ped.servicioTerminado ? 'Reabrir Servicio' : 'Marcar Servicio Terminado'}">
+                    Marcar Servicio Terminado
+                  </button>
+                </form>
+                <a th:href="@{/almacen/pedidos/{id}/vale(id=${ped.idPedido})}" class="btn btn-secondary btn-sm">
+                  Ver Vale
+                </a>
+              </th:block>
+            </div>
+          </div>
+
+          <!-- Alerta contextual si esta OT despachada aún tiene herramientas sin devolver -->
+          <div th:each="prest : ${prestamosActivos}"
+               th:if="${prest.idPedido == ped.idPedido}"
+               class="alert"
+               th:classappend="${prest.servicioTerminado} ? ' alert-danger' : ' alert-warning'"
+               style="margin: 12px 20px 0;">
+            <div>
+              <strong th:text="${prest.codigoOem + ' — ' + prest.descripcionTecnica}">Herramienta</strong>
+              <span th:text="${' · Pendiente de devolución: ' + prest.cantidadPendiente + ' ' + prest.unidadMedida + (prest.servicioTerminado ? ' (OT con servicio terminado)' : ' (OT en curso)')}"></span>
+            </div>
+            <div style="display: inline-flex; gap: 8px; flex-wrap: wrap;">
+              <form th:action="@{/almacen/herramientas/notificar-devolucion}" method="post" style="display: inline;">
+                <input type="hidden" name="idPedido" th:value="${prest.idPedido}" />
+                <input type="hidden" name="idInsumo" th:value="${prest.idInsumo}" />
+                <input type="hidden" name="origen" value="/almacen/bandeja" />
+                <button type="submit" class="btn btn-danger btn-sm">Notificar técnico</button>
+              </form>
+              <button type="button"
+                      class="btn btn-warning btn-sm"
+                      th:data-ot="${prest.codigoOt}"
+                      th:data-insumo="${prest.idInsumo}"
+                      th:data-max="${prest.cantidadPendiente}"
+                      onclick="abrirModalDevolucionConPrestamo(this)">
+                Registrar devolución
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Código OEM</th>
+                  <th>Tipo</th>
+                  <th>Descripción Técnica / Especificación</th>
+                  <th>Anaquel</th>
+                  <th class="text-right">Solicitado</th>
+                  <th class="text-right">Stock Real</th>
+                  <th class="text-center">Disponibilidad</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr th:each="det : ${ped.detalles}"
+                    th:with="esDeficit=${det.esProductoNuevo or det.insumo == null or det.insumo.stockActual < det.cantidadSolicitada}"
+                    th:classappend="${esDeficit and ped.estadoPedido.name() != 'DESPACHADO'} ? ' row-stock-critico' : ''">
+                  <td class="mono" style="font-weight: 700;">
+                    <span th:if="${det.esProductoNuevo}" class="badge badge-warning">PIEZA NUEVA</span>
+                    <span th:unless="${det.esProductoNuevo}" th:text="${det.insumo != null ? det.insumo.codigoOem : '—'}">OEM</span>
+                  </td>
+                  <td>
+                    <span th:if="${det.esProductoNuevo}" class="badge badge-neutral">POR COTIZAR</span>
+                    <span th:unless="${det.esProductoNuevo}"
+                          class="badge"
+                          th:classappend="${det.insumo.tipoItem.name() == 'HERRAMIENTA'} ? ' badge-warning' : ' badge-info'"
+                          th:text="${det.insumo.tipoItem.name()}">REPUESTO</span>
+                  </td>
+                  <td th:text="${det.esProductoNuevo ? det.datosReferencialesNuevo : det.insumo.descripcionTecnica}">
+                    Descripción
+                  </td>
+                  <td class="mono" th:text="${det.insumo != null ? det.insumo.ubicacionAnaquel : '—'}">A-01</td>
+                  <td class="text-right mono" style="font-weight: 700;" th:text="${det.cantidadSolicitada}">2</td>
+                  <td class="text-right mono">
+                    <span th:if="${det.insumo != null}"
+                          th:style="${det.insumo.stockActual >= det.cantidadSolicitada} ? 'color:var(--fl-success); font-weight:700;' : 'color:var(--fl-danger); font-weight:700;'"
+                          th:text="${det.insumo.stockActual + ' ' + det.insumo.unidadMedida}">5 UND</span>
+                    <span th:unless="${det.insumo != null}" style="color: var(--fl-danger); font-weight: 700;">No catalogado</span>
+                  </td>
+                  <td class="text-center">
+                    <span th:if="${ped.estadoPedido.name() == 'DESPACHADO'}" class="badge badge-info">
+                      Despachado (<span th:text="${det.cantidadDespachada}">0</span>)
+                    </span>
+                    <span th:if="${ped.estadoPedido.name() != 'DESPACHADO' and !esDeficit}" class="badge badge-success">
+                      Stock suficiente
+                    </span>
+                    <span th:if="${ped.estadoPedido.name() != 'DESPACHADO' and det.esProductoNuevo}" class="badge badge-danger">
+                      Pieza nueva · Comprar
+                    </span>
+                    <span th:if="${ped.estadoPedido.name() != 'DESPACHADO' and !det.esProductoNuevo and esDeficit}" class="badge badge-danger"
+                          th:text="${'Déficit: ' + (det.cantidadSolicitada - det.insumo.stockActual)}">
+                      Déficit
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <div th:if="${#lists.isEmpty(pedidosActivos)}" class="card">
+          <div class="empty-state">
+            Bandeja activa al día. No hay OTs pendientes de despacho ni herramientas por devolver. Revisa la pestaña <strong>Resumen Completado</strong> para el historial cerrado.
+          </div>
+        </div>
+      </div>
+
+      <!-- PESTAÑA 2: RESUMEN COMPLETADO (TABLA COMPACTA DE OTs CERRADAS) -->
+      <section id="panel-resumen-completado" class="card" style="display: none;" aria-label="Resumen de OTs completadas">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Resumen de OTs Completadas</h2>
+            <p class="card-subtitle">
+              Órdenes entregadas cuyo servicio fue cerrado y que no tienen herramientas pendientes de devolución.
+            </p>
+          </div>
+          <span class="badge badge-success mono" th:text="${#lists.size(pedidosCompletados) + ' cerradas'}">0 cerradas</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Orden de Trabajo</th>
+                <th>Técnico</th>
+                <th>Fecha</th>
+                <th>Ítems Entregados</th>
+                <th>Estado de Cierre</th>
+                <th class="text-center">Vale de Despacho</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="comp : ${pedidosCompletados}"
+                  class="pedido-completado-row"
+                  th:data-ot="${comp.codigoOt}"
+                  th:data-tecnico="${comp.tecnico.nombreCompleto}">
+                <td>
+                  <div class="mono" style="font-weight: 700; color: var(--fl-navy);" th:text="${comp.codigoOt}">OT-2026-0400</div>
+                  <div th:if="${comp.observaciones != null and !comp.observaciones.isBlank()}"
+                       style="font-size: 0.75rem; color: var(--fl-text-muted);"
+                       th:text="${comp.observaciones}">Obs</div>
+                </td>
+                <td style="font-weight: 600;" th:text="${comp.tecnico.nombreCompleto}">Técnico</td>
+                <td class="mono" style="font-size: 0.78rem; color: var(--fl-text-muted);"
+                    th:text="${#temporals.format(comp.fechaSolicitud, 'yyyy-MM-dd HH:mm')}">2026-11-29</td>
+                <td class="mono" th:text="${#lists.size(comp.detalles) + ' línea(s)'}">2 líneas</td>
+                <td>
+                  <span class="badge badge-success">Servicio terminado · Sin herramientas pendientes</span>
+                </td>
+                <td class="text-center">
+                  <div style="display: inline-flex; gap: 6px;">
+                    <a th:href="@{/almacen/pedidos/{id}/vale(id=${comp.idPedido})}" class="btn btn-secondary btn-sm">Ver Vale</a>
+                    <a th:href="@{/almacen/pedidos/{id}/vale/pdf(id=${comp.idPedido})}" class="btn btn-navy btn-sm">PDF</a>
+                  </div>
+                </td>
+              </tr>
+              <tr th:if="${#lists.isEmpty(pedidosCompletados)}">
+                <td colspan="6" class="empty-state">
+                  Todavía no hay OTs cerradas en el resumen completado.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal Devolución de Herramientas vinculado a OTs activas -->
+<th:block th:replace="~{modales/modal-devolucion-herramienta :: modalDevolucionHerramienta('/almacen/bandeja')}"></th:block>
+
+<script>
+  function cambiarTabBandeja(tab) {
+    var esActiva = tab === 'ACTIVA';
+    var panelActiva = document.getElementById('panel-bandeja-activa');
+    var panelComp = document.getElementById('panel-resumen-completado');
+    var btnActiva = document.getElementById('tab-btn-activa');
+    var btnComp = document.getElementById('tab-btn-completado');
+    var grupoEstado = document.getElementById('grupo-filtro-estado-activo');
+
+    if (panelActiva) panelActiva.style.display = esActiva ? '' : 'none';
+    if (panelComp) panelComp.style.display = esActiva ? 'none' : '';
+    if (grupoEstado) grupoEstado.style.display = esActiva ? '' : 'none';
+
+    if (btnActiva) {
+      btnActiva.classList.toggle('active', esActiva);
+      btnActiva.setAttribute('aria-selected', String(esActiva));
+    }
+    if (btnComp) {
+      btnComp.classList.toggle('active', !esActiva);
+      btnComp.setAttribute('aria-selected', String(!esActiva));
+    }
+    filtrarBandejaPedidos();
+  }
+
+  function filtrarBandejaPedidos() {
+    var q = (document.getElementById('buscar-ot-bandeja').value || '').trim().toLowerCase();
+    var estado = (document.getElementById('filtro-estado-bandeja').value || '').toUpperCase();
+
+    var cards = document.querySelectorAll('.pedido-card-item');
+    cards.forEach(function (card) {
+      var ot = (card.getAttribute('data-ot') || '').toLowerCase();
+      var tec = (card.getAttribute('data-tecnico') || '').toLowerCase();
+      var est = (card.getAttribute('data-estado') || '').toUpperCase();
+      var herr = (card.getAttribute('data-herramientas') || 'NO').toUpperCase();
+
+      var matchQ = !q || ot.indexOf(q) !== -1 || tec.indexOf(q) !== -1;
+      var matchEstado = !estado
+        || (estado === 'HERRAMIENTAS' ? herr === 'SI' : est === estado);
+      card.style.display = (matchQ && matchEstado) ? '' : 'none';
+    });
+
+    var compRows = document.querySelectorAll('.pedido-completado-row');
+    compRows.forEach(function (row) {
+      var ot = (row.getAttribute('data-ot') || '').toLowerCase();
+      var tec = (row.getAttribute('data-tecnico') || '').toLowerCase();
+      var matchQ = !q || ot.indexOf(q) !== -1 || tec.indexOf(q) !== -1;
+      row.style.display = matchQ ? '' : 'none';
+    });
+  }
+</script>
+
+</body>
+</html>
